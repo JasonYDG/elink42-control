@@ -9,7 +9,14 @@ const OMScreen = (() => {
       language:value.language??"zh",style:OMProtocol.calendarStyle(value.style??0),date:value.date??"",page:value.page??0,source:value.source??0,
       slot:value.slot??255,fit:value.fit??"contain",frequency:value.frequency??0,reminderText:value.reminderText??"",reminderDue:value.reminderDue??"",background:value.background??null,confirmed:value.confirmed??null};
     if(typeof p.reminderText!=="string" || p.reminderText.length>10)throw Error("提醒内容最多 10 个字");
-    if(typeof p.reminderDue!=="string" || (p.reminderDue && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(p.reminderDue)))throw Error("截止时间无效");
+    if(typeof p.reminderDue!=="string")throw Error("截止时间无效");
+    if(p.reminderDue) {
+      const match=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(p.reminderDue);
+      if(!match)throw Error("截止时间无效");
+      const [year,month,day,hour,minute,second]=match.slice(1).map(v=>Number(v||0));
+      if(year<1970 || year>2105 || month<1 || month>12 || day<1 || day>new Date(Date.UTC(year,month,0)).getUTCDate() || hour>23 || minute>59 || second>59)throw Error("截止时间无效");
+      if(!second)p.reminderDue=p.reminderDue.slice(0,16);
+    }
     if(value.version!==undefined && value.version!==1 || !types.includes(p.content) || !["auto","snapshot"].includes(p.update) ||
        ![0,2,3].includes(p.country) || !["zh","en"].includes(p.language) || ![0,1,2,4,5,10,11,12,14].includes(p.style) ||
        !integer(p.page,0,15) || ![0,1].includes(p.source) || !(p.slot===255 || integer(p.slot,0,44)) ||
@@ -97,12 +104,12 @@ const OMScreen = (() => {
       else if(["calendar","photo","reminder"].includes(type)){$("screen-update").value="auto";$("calendar-date").value="";}
       persist();
     }
-    if(tab==="course"&&!$("course-frame").getAttribute("src"))$("course-frame").src="timetable.html?embedded=1&v=0.8.40";
+    if(tab==="course"&&!$("course-frame").getAttribute("src"))$("course-frame").src="timetable.html?embedded=1&v=0.8.41";
     status();
   }
   function openCourse(day){
     pendingDay=integer(day,0,6)?day:null;
-    const frame=$("course-frame");if(!frame.getAttribute("src"))frame.src="timetable.html?embedded=1&v=0.8.40";
+    const frame=$("course-frame");if(!frame.getAttribute("src"))frame.src="timetable.html?embedded=1&v=0.8.41";
     sendSelection();
     frame.scrollIntoView?.({behavior:"smooth",block:"start"});
   }
@@ -138,7 +145,7 @@ const OMScreen = (() => {
       return year;
     }
     const next=parse(input,capture());exportPlan("elink42-screen-plan-before-import.json");hooks.save(next);tableDirty=false;restore();
-    $("course-frame").removeAttribute("src");if(["day","week"].includes(current().content)){$("course-frame").src="timetable.html?embedded=1&v=0.8.40";pendingDay=null;}
+    $("course-frame").removeAttribute("src");if(["day","week"].includes(current().content)){$("course-frame").src="timetable.html?embedded=1&v=0.8.41";pendingDay=null;}
     $("plan-state").textContent="方案已导入到网页；原方案已导出备份。确认预览后再应用到设备。";
   }
   function confirmed(runtime,name,appliedSignature){
@@ -165,7 +172,10 @@ const OMScreen = (() => {
   }
   function init(callbacks){
     hooks=callbacks;
-    for(const id of ["reminder-text","reminder-due"])$(id).addEventListener("input",()=>{persist();hooks.preview();});
+    for(const id of ["reminder-text","reminder-due"])$(id).addEventListener("input",()=>{
+      const input=$(id);input.setCustomValidity?.("");
+      try{persist();hooks.preview();}catch(error){input.setCustomValidity?.(error.message);input.reportValidity?.();}
+    });
     $("screen-content").addEventListener("change",()=>{if(["calendar","photo"].includes($("screen-content").value))$("screen-update").value="auto";const p=capture();fields(p);persist();hooks.show(p.content);if(["day","week"].includes(p.content))openCourse();});
     $("school-view").addEventListener("change",()=>{$("screen-content").value=$("school-view").value;persist();hooks.preview();});
     for(const id of ["screen-update","school-page","calendar-date","sdk-month-style","calendar-layout","calendar-language","photo-country","photo-language","photo-fit","photo-slot","gallery-source","auto-frequency"])

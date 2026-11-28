@@ -131,7 +131,7 @@ const OMReminder = (() => {
     canvas.width=400;canvas.height=300;canvas.getContext("2d").putImageData(new ImageData(OMProtocol.rgba(planes),400,300),0,0);return result.proof;
   }
   async function apply(client,options,external,progress=()=>{}){
-    if(!supported(client))throw Error("红底大字离线提醒需要 SDK 38。");
+    if(!supported(client))throw Error(OMI18n.t("红底大字离线提醒需要 SDK 38。"));
     const bytes=await pack(options);await frame(options,bytes);
     return OMSchool.apply(client,options,external,progress,{bytes,supported,format:4});
   }

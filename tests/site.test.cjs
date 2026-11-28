@@ -39,7 +39,7 @@ test('calendar previews match each SDK revision\'s large-date glyphs and photo s
 });
 const v33Files=['tricolor-ssd1619','fourcolor-jd79668'].map(panel=>'firmware/elink42-'+panel+'-v33-ota.zip');
 const firmwareFiles=new Set(['firmware/LICENSES.txt',migrationFile,...['tricolor-ssd1619','fourcolor-jd79668'].map(panel=>'firmware/elink42-sdk-v7-'+panel+'.e42ota')]);
-for(const revision of [6,8,9,10,12,14,15,16,17,18,19,20,21,22,23,24,28,31,32,33,34,36,37,38,42])for(const panel of ['tricolor-ssd1619','fourcolor-jd79668'])firmwareFiles.add('firmware/elink42-sdk-v'+revision+'-'+panel+'.e42ota');
+for(const revision of [6,8,9,10,12,14,15,16,17,18,19,20,21,22,23,24,28,31,32,33,34,36,37,38,39,40,41,42])for(const panel of ['tricolor-ssd1619','fourcolor-jd79668'])firmwareFiles.add('firmware/elink42-sdk-v'+revision+'-'+panel+'.e42ota');
 firmwareFiles.add("firmware/ELINK42-SSD1619-Secure-4200.e42ota");
 firmwareFiles.add("firmware/ELINK42-JD79668-Secure-4200.e42ota");
 firmwareFiles.add(latestMigrationFile);
@@ -47,7 +47,8 @@ for(const name of v33Files)firmwareFiles.add(name);
 test("SDK 42 online OTA offers both signed and standard packages without a project link in navigation",()=>{
   const html=fs.readFileSync(path.join(site,"index.html"),"utf8");
   assert.doesNotMatch(html,/class="site-links"/);
-  assert.match(html,/data-secure-revision="4200"/);
+  assert.deepEqual(html.match(/data-secure-revision="[^"]+"/g),['data-secure-revision="4200"']);
+  assert.match(html,/<input id="reminder-due" type="datetime-local" step="1">/);
   for(const model of [2,5]){
     const url=html.match(new RegExp('data-secure-src-'+model+'="([^"?]+)'))[1];
     const integrity=html.match(new RegExp('data-secure-integrity-'+model+'="sha256-([^"]+)'))[1];
@@ -61,14 +62,14 @@ test("SDK 42 online OTA offers both signed and standard packages without a proje
 test("Pages deploys the control client and bundled OTA with relative paths and exact hashes",()=>{
   const manifest=JSON.parse(fs.readFileSync(path.join(site,"site-manifest.json")));
   assert.equal(manifest.pages_url,"https://jasonydg.github.io/elink42-control/");
-  assert.equal(manifest.content,"web-control-with-bundled-signed-ota");assert.equal(manifest.version,'0.8.40');assert.equal(manifest.firmware_revision,33);assert.equal(manifest.sdk_revision,42);assert.equal(Object.keys(manifest.assets).length,352);
+  assert.equal(manifest.content,"web-control-with-bundled-signed-ota");assert.equal(manifest.version,'0.8.41');assert.equal(manifest.firmware_revision,33);assert.equal(manifest.sdk_revision,42);assert.equal(manifest.secure_ota_revision,4200);assert.equal(Object.keys(manifest.assets).length,352);
   assert.deepEqual(Object.keys(manifest.firmware_images).sort(),['2','5']);
   for(const row of Object.values(manifest.firmware_images)){assert.equal(row.application_bytes,238532);assert.match(row.application_sha256,/^[0-9a-f]{64}$/);assert.match(row.bundle_sha256,/^[0-9a-f]{64}$/);}
   assert.ok(manifest.assets["firmware.js"]);
   assert.equal(manifest.assets[migrationFile],undefined);assert.equal(fs.existsSync(path.join(site,migrationFile)),false);
   assert.ok(manifest.assets[latestMigrationFile]);assert.match(fs.readFileSync(path.join(site,"index.html"),"utf8"),/id="migration-risk"[^>]*data-i18n="高风险/);
   const publicPackages = Object.keys(manifest.assets).filter(name => name.startsWith('firmware/')).sort();
-  assert.deepEqual(publicPackages,[...firmwareFiles].filter(name => name !== migrationFile).sort());
+  assert.deepEqual(publicPackages,[...firmwareFiles].filter(name => name !== migrationFile && !/elink42-sdk-v(?:39|40|41)-/.test(name)).sort());
   for (const name of ['index.html','console.js','features.js','tools/serve_local.py','stock-local.html']) {
     assert.doesNotMatch(fs.readFileSync(path.join(site,name),'utf8'), /uapis\.cn|seniverse\.com|gtimg\.cn|127\.0\.0\.1:8290|saying-fetch|stock-local-download/i);
   }

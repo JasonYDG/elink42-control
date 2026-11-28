@@ -205,6 +205,7 @@ test('SDK 15 keeps its actual version and battery visible across stock and setti
 
 for(const [voltage,low] of [[2699,true],[2700,true],[2799,true],[2800,false],[2900,false]])test(`UI voltage ${voltage}: warning preserves connection`,async()=>{
  const u=ui(5,true,'zh',true,{revision:32,voltage});await u.click('connect');
+ assert.equal(u.get('device-voltage').textContent,(Math.floor(voltage/10)/100).toFixed(2)+' V');
  assert.equal(u.get('device-voltage').classList.contains('low-voltage'),low);assert.equal(u.device.gatt.connected,true);
  assert.equal(u.get('device-summary').classList.contains('low-voltage'),low);
  assert.match(u.get('device-info-hint').textContent,voltage<2700?/停止新刷新/:voltage<2800?/仍可刷屏/:/最近一次采样/);
@@ -214,9 +215,9 @@ test('UI ADC fault retains the real MAC and shows unknown voltage without discon
  assert.equal(u.get('device-mac').textContent,'D1:A2:B3:C4:97:2B');assert.equal(u.get('device-voltage').textContent,'—');assert.equal(u.device.gatt.connected,true);
  assert.match(u.get('device-summary').textContent,/电压尚未读出/);assert.doesNotMatch(u.get('device-summary').textContent,/0.00 V/);
 });
-test('UI voltage rounds integer millivolts consistently at half-hundredths',async()=>{
+test('UI voltage truncates integer millivolts at half-hundredths',async()=>{
  const u=ui(5,true,'zh',true,{revision:32,voltage:3005});await u.click('connect');
- assert.equal(u.get('device-voltage').textContent,'3.01 V');
+ assert.equal(u.get('device-voltage').textContent,'3.00 V');
 });
 test('course preview and editor handoff receive the actual connected name and measured voltage',async()=>{
  const u=ui(5,true,'zh',true,{revision:32,voltage:3005});await u.click('connect');await u.click('tab-course');
@@ -478,6 +479,13 @@ for(const model of [2,5])test(`UI ${model}: live single reminder, image and immu
   await u.click("tab-image");assert.equal(u.get("publish").disabled,true);
   await u.file("image-file",{type:"image/png",size:123,name:"check.png"});assert.equal(u.rendered.at(-1).kind,"image");assert.equal(u.get("publish").disabled,false);
   await u.click("store-frame");assert.ok(u.packets.some(p=>p[0]===(model===5?0x40:0x40)));assert.ok(u.stored[0]);
+});
+test("single reminder field and deadline persist directly on input",async()=>{
+  const u=ui(5,false,"zh");await u.click("tab-todo");
+  await u.input("reminder-text","机场接人");await u.input("reminder-due","2026-12-21T09:30");
+  const p=JSON.parse(u.local.get("om6626-workspace-v1")).screenProfile;
+  assert.equal(p.reminderText,"机场接人");assert.equal(p.reminderDue,"2026-12-21T09:30");
+  assert.equal(u.rendered.at(-1).args[1].text,p.reminderText);
 });
 test("template save and workspace export call real validation and persistence",async()=>{
   const u=ui();await u.click("tab-template");u.get("template-name").value="晨间便笺";await u.click("template-save");

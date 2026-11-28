@@ -7,7 +7,7 @@ const CourseTable = (() => {
   function deviceInfo({deviceName = "", millivolts = null} = {}) {
     const name = typeof deviceName === "string" ? Array.from(deviceName.replace(/[\u0000-\u001f\u007f]/g, "").trim()).slice(0, 64).join("") : "";
     const mv = Number.isInteger(millivolts) && millivolts >= 1000 && millivolts <= 5000 ? millivolts : null;
-    return {deviceName: name, millivolts: mv, voltage: mv === null ? "-- V" : (Math.round(mv / 10) / 100).toFixed(2) + " V"};
+    return {deviceName: name, millivolts: mv, voltage: mv === null ? "-- V" : (Math.floor(mv / 10) / 100).toFixed(2) + " V"};
   }
   function dateValue(value) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw Error("请选择有效日期");
