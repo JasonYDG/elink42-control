@@ -207,7 +207,7 @@
       else window.sessionStorage?.removeItem("elink42-course-device-v1");
     } catch (_) { /* Optional editor handoff must not interrupt device queries when session storage is unavailable. */ }
     $("device-mac").textContent = info?.mac || "—";
-    $("device-voltage").textContent = info?.millivolts == null ? "—" : (Math.round(info.millivolts / 10) / 100).toFixed(2) + " V";
+    $("device-voltage").textContent = info?.millivolts == null ? "—" : (Math.floor(info.millivolts / 10) / 100).toFixed(2) + " V";
     $("device-voltage").classList.toggle("low-voltage", info?.millivolts != null && info.millivolts < 2800);
     $("device-info-hint").textContent = OMI18n.t(!client.ready ? "连接后读取设备电压和 MAC。" :
       !client.deviceInfoSupported ? "设备信息与初始页需要 v32 或更新固件" :
@@ -489,6 +489,7 @@
       await preview();
       if(OMRotation.supported(client)){await OMRotation.read(client);if(!keepProfile && client.offlineRotation.frequency)$("auto-frequency").value=String(client.offlineRotation.frequency);}
     } else if (client.board.name === OMProtocol.OTA_MARKER) {
+      await preview();
       try { await client.operation(() => OMOTA.readRevision(client)); }
       catch (error) { log(error.message); throw Error(OMI18n.t("无法核对固件版本，请重新连接后重试；没有发送升级命令。")); }
       if(client.firmwareRevision===34)await showMigrationProbe();
@@ -796,7 +797,7 @@
   }
   async function rememberPicture(slot,source){
     await client.operation(async()=>{
-      await client.write(Uint8Array.of(0x56,slot,Number(source)));await client.readCalendar();
+      await client.storageCommand(Uint8Array.of(0x56,slot,Number(source)));await client.readCalendar();
       if(client.config.photoSlot!==slot || client.config.photoSource!==Number(source))throw Error(OMI18n.t("显示图片位置读回不符"));
     });
   }

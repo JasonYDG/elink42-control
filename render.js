@@ -183,7 +183,7 @@ const OMRender = (() => {
     const first=new Date(year,month,1).getDay(),count=new Date(year,month+1,0).getDate();
     for(let day=1;day<=count;day++){const col=(first+day-1)%7,row=Math.floor((first+day-1)/7),x=12+col*15,y=173+row*17;ctx.fillStyle=day===date.getDate()?COLORS.red:COLORS.black;ctx.fillText(String(day),x,y);}
     ctx.fillStyle=COLORS.black;line(ctx,123,15,123,271);ctx.font=`20px ${FONT}`;ctx.fillText(fit(ctx,title,248),138,26);line(ctx,138,48,386,48);
-    ctx.font=`10px ${FONT}`;ctx.fillText(fit(ctx,options.deviceName||"设备未连接",285),12,287);ctx.textAlign="right";ctx.fillText(options.millivolts?`${(options.millivolts/1000).toFixed(2)} V`:"电量未读取",388,287);ctx.textAlign="left";
+    ctx.font=`10px ${FONT}`;ctx.fillText(fit(ctx,options.deviceName||"设备未连接",285),12,287);ctx.textAlign="right";ctx.fillText(options.millivolts?`${(Math.floor(options.millivolts/10)/100).toFixed(2)} V`:"电量未读取",388,287);ctx.textAlign="left";
     return ctx;
   }
   async function reminderCalendar(canvas,options){return OMReminder.render(canvas,options);}
@@ -214,9 +214,12 @@ const OMRender = (() => {
     });
     ctx.fillStyle=COLORS.black;if(!quotes.length)text("请先导入行情",14,112,2);
     ctx.fillRect(12,277,376,1);text(font.fit(options.deviceName||"设备未连接",280),11,283);
-    const voltage=options.millivolts?`${(Math.round(options.millivolts/10)/100).toFixed(2)} V`:"电量未读取",battery=388-font.measure(voltage)-16;
+    const voltage=options.millivolts?`${(Math.floor(options.millivolts/10)/100).toFixed(2)} V`:"电量未读取",battery=388-font.measure(voltage)-16;
+    ctx.fillStyle=options.millivolts&&options.millivolts<2800?COLORS.red:COLORS.black;
     ctx.fillRect(battery,286,11,1);ctx.fillRect(battery,292,11,1);ctx.fillRect(battery,287,1,5);ctx.fillRect(battery+10,287,1,5);ctx.fillRect(battery+11,288,2,3);
-    ctx.fillStyle=options.millivolts&&options.millivolts<2800?COLORS.red:COLORS.black;text(voltage,388,283,1,"right");
+    const fill=Math.floor(9*(Math.min(options.millivolts||0,3000)-2700)/300);
+    if(fill>0)ctx.fillRect(battery+1,288,fill,3);
+    text(voltage,388,283,1,"right");
   }
   return {todo, todos, image, calendar, course, template, textBlock,reminderCalendar,stockCalendar};
 })();

@@ -511,6 +511,16 @@ class OMClient {
     }
   }
   nextSequence() { return this.commandSequence = this.commandSequence % 255 + 1; }
+  setVoltage(mv) {
+    const value=Number.isInteger(mv) && mv>=1000 && mv<=5000 ? mv : null;
+    if(this.deviceInfo && this.deviceInfo.millivolts===value)return;
+    this.deviceInfo={...this.deviceInfo,millivolts:value,status:value===null?5:0};
+    this.update();
+  }
+  async storageCommand(bytes) {
+    if(this.sdkRevision>=39)return this.command(bytes);
+    return this.write(bytes);
+  }
   async readDeviceInfo() {
     this.deviceInfo = null;
     if (!this.deviceInfoSupported) return null;
@@ -563,14 +573,17 @@ class OMClient {
       this.log(OMI18n.msg`已提交命令 0x${bytes[0].toString(16)}，序号=${sequence}`);
       const reply = await done.promise;
       if(reply[3]===0xA8 && reply.length===6 && reply[5]===0 && ((reply[4]>=1 && reply[4]<=5) || reply[4]===8)) {
+        if(reply[4]===5 && OMProtocol.sdkBoard(this.board))this.setVoltage(null);
         const message=OMProtocol.sdkBoard(this.board) ? ({1:"屏幕刷新未完成，请检查屏幕连接和供电后重试。",2:"设备时间未确认，请重新校时后重试。",3:"设备正在刷新，请等待结束后重试。",5:"无法读取电池电压，已停止刷新。请检查供电后重新连接。",8:"存储未就绪或校验失败，已停止保存。请核对图库布局和供电。"}[reply[4]] || "设备报告错误，操作已停止，请核对设备状态。") : {1:"SPI 传输失败，已停止刷新，蓝牙连接已保留",2:"刷新计时器未运行，已停止刷新，蓝牙连接已保留",3:"屏幕 BUSY 超时，刷新未确认，蓝牙连接已保留",4:"电压采样超时，已停止刷新，蓝牙连接已保留",5:"屏幕初始化失败，已停止刷新，蓝牙连接已保留",8:"Flash 就绪或校验失败，已停止保存，蓝牙连接已保留"}[reply[4]];
-        const error=Error(OMI18n.t(message));error.code="DISPLAY_NOT_READY";throw error;
+        const error=Error(OMI18n.t(message));error.code="DISPLAY_NOT_READY";
+        if(reply[4]===5 && OMProtocol.sdkBoard(this.board))error.millivolts=null;
+        throw error;
       }
       if (reply[3] & 4) {
         if (reply.length !== 6 || reply[3] !== 0xA4) throw Error(OMI18n.t("设备就绪状态回执无效"));
         const mv = reply[4] | (reply[5] << 8);
-        if (this.deviceInfo) this.deviceInfo.millivolts = mv;
-        const error = Error(OMI18n.t("供电不足，未开始刷新；实测电压 ") + (Math.round(mv/10)/100).toFixed(2) + OMI18n.t(" V。请更换电池或改用稳定供电。"));
+        this.setVoltage(mv);
+        const error = Error(OMI18n.t("供电不足，操作已停止，实测电压 ") + (Math.floor(mv/10)/100).toFixed(2) + OMI18n.t(" V。请更换电池或改用稳定供电。"));
         error.code = "DISPLAY_NOT_READY";
         error.millivolts = mv;
         throw error;
@@ -751,13 +764,18 @@ class OMClient {
         if(slot>=state.photoCount || !state.availableSlots.includes(slot))throw Error("应用区和受保护位置不能作为照片日历背景");
         this.storedFormat(await this.slotMetadata(slot,external));
       }
-      if(photo)await this.write(Uint8Array.of(0x56,slot,external?1:0));
+      if(photo)await this.storageCommand(Uint8Array.of(0x56,slot,external?1:0));
       const presentationSequence=this.nextSequence();
       const reuse=OMProtocol.sdkBoard(this.board) && !photo && this.config.layout===country && this.config.alternate===option;
       const packet=reuse ? Uint8Array.of(0x24,0x4A,presentationSequence) : Uint8Array.of(0x24,0x4A,country,option,presentationSequence);
       const presentation=await this.request(packet,
         b=>(b.length===7 && b[0]===0x55 && b[2]===0x4A) || (OMProtocol.sdkBoard(this.board) && b[0]===0x51 && b[1]===0x24 && b[2]===presentationSequence),OMI18n.t("Read calendar presentation"));
       if(presentation[0]===0x51){
+        if(presentation.length===6 && (presentation[3]===0xA4 || (presentation[3]===0xA8 && presentation[4]===5))){
+          const mv=presentation[3]===0xA4?(presentation[4]|presentation[5]<<8):0;
+          this.setVoltage(mv);
+          const error=Error(OMI18n.t("电压不足或未读出，日历设置未保存"));error.code="DISPLAY_NOT_READY";error.millivolts=mv||null;throw error;
+        }
         this.log("0x24/0x4A ← "+Array.from(presentation,b=>b.toString(16).padStart(2,"0")).join(" "));
         const error=Error(OMI18n.t("日历设置未保存。请在「设备图片」读取内部图库，查看槽位和状态。"));error.code="DISPLAY_NOT_READY";throw error;
       }
@@ -893,7 +911,7 @@ class OMClient {
         const speed=elapsed>=1?" · "+(rate/1024).toFixed(2)+" KiB/s · ETA "+Math.ceil((length-end)/rate)+" s":"";
         progress(Math.min(99,Math.floor(end*100/length)),(school?"写入应用记录 ":OMI18n.t("写入图片暂存 "))+end+"/"+length+" B"+speed);
       }
-      await this.write(Uint8Array.of(external ? 0x4E : 0x42));
+      await this.storageCommand(Uint8Array.of(external ? 0x4E : 0x42));
       const row = await this.slotMetadata(slot, external);
       if (!row.valid || row.width !== 400 || row.height !== 300 || row.size !== bytes.length || row.crc !== crc || row.color !== start[6]) {
         const error=Error(OMI18n.t("设备记录的图片长度、格式或 CRC 与发送内容不符；未提交显示"));
@@ -924,7 +942,7 @@ class OMClient {
         this.storedFormat(row);
         const mode = this.config.mode;
         await this.command(OMProtocol.time(new Date(), 0));
-        await this.write(Uint8Array.of(0x56, slot, external ? 1 : 0));
+        await this.storageCommand(Uint8Array.of(0x56, slot, external ? 1 : 0));
         await this.command(OMProtocol.time(new Date(), mode), progress);
       } else if (action === "delete") {
         await this.write(Uint8Array.of(external ? 0x4F : 0x43, slot));
@@ -944,7 +962,12 @@ class OMClient {
       this.requireRefreshStatus();
       const mode = this.config.mode;
       await this.command(OMProtocol.time(new Date(), 0));
-      await this.initialize(); await this.write(Uint8Array.of(0x56, 255, 0));
+      await this.initialize(); await this.storageCommand(Uint8Array.of(0x56, 255, 0));
+      if(this.calendarProtocol===2 || this.sdkRevision>=39) {
+        if(!await this.readCalendar() || this.config.photoSlot!==255 || this.config.photoSource!==0 || (this.config.alternate&1)){
+          const error=Error(OMI18n.t("设备未确认清除背景"));error.code="DISPLAY_NOT_READY";throw error;
+        }
+      }
       await this.command(OMProtocol.time(new Date(), mode), progress);
       await this.checkBoard();
     });
@@ -1725,6 +1748,7 @@ const OMSdkOTA=(()=>{
     const view=new DataView(reply.buffer,reply.byteOffset,reply.byteLength);
     const value={state:reply[3],error:reply[4],model:reply[5],millivolts:view.getUint16(6,true),revision:view.getUint32(8,true),
       received:view.getUint32(12,true),crc:view.getUint32(16,true),size:view.getUint32(20,true),runningCrc:view.getUint32(24,true)};
+    if(client.device===device)client.setVoltage?.(value.millivolts);
     client.sdkOtaState={...value,command:op,reply:Array.from(reply,b=>b.toString(16).padStart(2,'0')).join('')};
     if(value.state===7){
       client.log?.(describe(client.sdkOtaState));
@@ -2349,7 +2373,7 @@ const OMRender = (() => {
     const first=new Date(year,month,1).getDay(),count=new Date(year,month+1,0).getDate();
     for(let day=1;day<=count;day++){const col=(first+day-1)%7,row=Math.floor((first+day-1)/7),x=12+col*15,y=173+row*17;ctx.fillStyle=day===date.getDate()?COLORS.red:COLORS.black;ctx.fillText(String(day),x,y);}
     ctx.fillStyle=COLORS.black;line(ctx,123,15,123,271);ctx.font=`20px ${FONT}`;ctx.fillText(fit(ctx,title,248),138,26);line(ctx,138,48,386,48);
-    ctx.font=`10px ${FONT}`;ctx.fillText(fit(ctx,options.deviceName||"设备未连接",285),12,287);ctx.textAlign="right";ctx.fillText(options.millivolts?`${(options.millivolts/1000).toFixed(2)} V`:"电量未读取",388,287);ctx.textAlign="left";
+    ctx.font=`10px ${FONT}`;ctx.fillText(fit(ctx,options.deviceName||"设备未连接",285),12,287);ctx.textAlign="right";ctx.fillText(options.millivolts?`${(Math.floor(options.millivolts/10)/100).toFixed(2)} V`:"电量未读取",388,287);ctx.textAlign="left";
     return ctx;
   }
   async function reminderCalendar(canvas,options){return OMReminder.render(canvas,options);}
@@ -2380,9 +2404,12 @@ const OMRender = (() => {
     });
     ctx.fillStyle=COLORS.black;if(!quotes.length)text("请先导入行情",14,112,2);
     ctx.fillRect(12,277,376,1);text(font.fit(options.deviceName||"设备未连接",280),11,283);
-    const voltage=options.millivolts?`${(Math.round(options.millivolts/10)/100).toFixed(2)} V`:"电量未读取",battery=388-font.measure(voltage)-16;
+    const voltage=options.millivolts?`${(Math.floor(options.millivolts/10)/100).toFixed(2)} V`:"电量未读取",battery=388-font.measure(voltage)-16;
+    ctx.fillStyle=options.millivolts&&options.millivolts<2800?COLORS.red:COLORS.black;
     ctx.fillRect(battery,286,11,1);ctx.fillRect(battery,292,11,1);ctx.fillRect(battery,287,1,5);ctx.fillRect(battery+10,287,1,5);ctx.fillRect(battery+11,288,2,3);
-    ctx.fillStyle=options.millivolts&&options.millivolts<2800?COLORS.red:COLORS.black;text(voltage,388,283,1,"right");
+    const fill=Math.floor(9*(Math.min(options.millivolts||0,3000)-2700)/300);
+    if(fill>0)ctx.fillRect(battery+1,288,fill,3);
+    text(voltage,388,283,1,"right");
   }
   return {todo, todos, image, calendar, course, template, textBlock,reminderCalendar,stockCalendar};
 })();
@@ -2569,7 +2596,7 @@ const CourseTable = (() => {
   function deviceInfo({deviceName = "", millivolts = null} = {}) {
     const name = typeof deviceName === "string" ? Array.from(deviceName.replace(/[\u0000-\u001f\u007f]/g, "").trim()).slice(0, 64).join("") : "";
     const mv = Number.isInteger(millivolts) && millivolts >= 1000 && millivolts <= 5000 ? millivolts : null;
-    return {deviceName: name, millivolts: mv, voltage: mv === null ? "-- V" : (Math.round(mv / 10) / 100).toFixed(2) + " V"};
+    return {deviceName: name, millivolts: mv, voltage: mv === null ? "-- V" : (Math.floor(mv / 10) / 100).toFixed(2) + " V"};
   }
   function dateValue(value) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw Error("请选择有效日期");
@@ -2995,7 +3022,7 @@ const OMSchool = (() => {
     return {format:r[2],slot:r[3],source:r[4],page:r[5],flags:r[6],mode:r[7],crc:r[8]|r[9]<<8,valid:!!r[10],dataCrc:r.length===15?new DataView(r.buffer,r.byteOffset,r.byteLength).getUint32(11,true):null};
   }
   async function apply(client,options,external,progress=()=>{},record=null) {
-    if(record?!record.supported(client):!supported(client))throw Error(record?"新版字体的离线提醒需要 SDK 18，请先升级。":"课表自动更新需要 SDK 16，请先升级；SDK 15 可使用发送当前画面。");
+    if(record?!record.supported(client):!supported(client))throw Error(OMI18n.t(record?(record.format===5?"当前固件不支持所选地区月历，请先升级。":"红底大字离线提醒需要 SDK 38。"):"课表自动更新需要 SDK 16，请先升级；SDK 15 可使用发送当前画面。"));
     const oldCountry=client.config.layout,country=options.country??oldCountry,region=OMCalendar.byId(country)?.code||"CN";
     const prepared=record?record.bytes:await pack(options);if(!record)await frame({...options,date:OMCalendar.localDate(region,options.date)},prepared);
     const format=record?record.format:2,dataCrc=OMArchive.crc32(prepared);
@@ -3025,17 +3052,20 @@ const OMSchool = (() => {
     try {
       await client.operation(async()=>{
         client.requireRefreshStatus();await client.waitForDisplay();await client.command(OMProtocol.time(options.date,0,OMCalendar.zone(OMCalendar.byId(country)?.code||"CN",options.date)));
-        await client.write(Uint8Array.of(0x57,slot,Number(external),page));
-        const selected=await state(client,null,!reminder);if(selected.format!==format || selected.slot!==slot || selected.source!==Number(external) || selected.page!==page || selected.crc!==saved.crc || selected.dataCrc!==null && selected.dataCrc!==dataCrc)throw Error("应用记录选择或完整内容校验不符");
+        if(client.sdkRevision>=39)await client.command(Uint8Array.of(0x57,slot,Number(external),page));
+        else await client.write(Uint8Array.of(0x57,slot,Number(external),page));
+        const selected=await state(client,null,!reminder);if(selected.format!==format || selected.slot!==slot || selected.source!==Number(external) || selected.page!==page || selected.crc!==saved.crc || selected.dataCrc!==null && selected.dataCrc!==dataCrc){const error=Error("应用记录选择或完整内容校验不符");error.code="DISPLAY_NOT_READY";throw error;}
       });
       await client.internationalCalendar(country,"zh",false,255,false,report(75,24),options.date,"prepared",style,reminder && client.sdkRevision>=39);
       const active=await client.operation(()=>state(client));if(active.format!==format || active.flags!==flags || active.mode!==1 || active.slot!==slot || active.source!==Number(external) || active.crc!==saved.crc || active.dataCrc!==null && active.dataCrc!==dataCrc)throw Error("应用记录启用读回不符");
     } catch(error) {
+      if(Object.hasOwn(error,"millivolts"))throw error;
       let restored=false;
       if(client.device?.id===identity && client.device?.gatt.connected){
         try{await client.operation(async()=>{
           await client.waitForDisplay();await client.command(OMProtocol.time(options.date,0,OMCalendar.zone(OMCalendar.byId(country)?.code||"CN",options.date)));
-          await client.write([2,3,4,5].includes(old.format)?Uint8Array.of(0x57,old.slot,old.source,old.page):Uint8Array.of(0x56,old.slot,old.source));
+          const select=[2,3,4,5].includes(old.format)?Uint8Array.of(0x57,old.slot,old.source,old.page):Uint8Array.of(0x56,old.slot,old.source);
+          if(client.sdkRevision>=39)await client.command(select);else await client.write(select);
           const seq=client.nextSequence();const r=await client.request(Uint8Array.of(0x24,0x4A,oldCountry,old.flags,seq),b=>b.length===7&&b[0]===0x55&&b[2]===0x4A,"恢复原显示设置");
           if(r[1]!==old.flags || r[5]!==old.slot || r[6]!==old.source)throw Error("原设置读回不符");
           if(rotation.frequency)await client.command(Uint8Array.of(0x26,rotation.frequency,rotation.photo?1:0));
@@ -3191,7 +3221,7 @@ const OMReminder = (() => {
     canvas.width=400;canvas.height=300;canvas.getContext("2d").putImageData(new ImageData(OMProtocol.rgba(planes),400,300),0,0);return result.proof;
   }
   async function apply(client,options,external,progress=()=>{}){
-    if(!supported(client))throw Error("红底大字离线提醒需要 SDK 38。");
+    if(!supported(client))throw Error(OMI18n.t("红底大字离线提醒需要 SDK 38。"));
     const bytes=await pack(options);await frame(options,bytes);
     return OMSchool.apply(client,options,external,progress,{bytes,supported,format:4});
   }
@@ -3411,8 +3441,11 @@ const OMGermanMonth = (() => {
       });
     }
     rect(9,277,382,1,black);status(deviceName||"--",11,293,black);
-    const volts=millivolts?(Math.round(millivolts/10)/100).toFixed(2)+" V":"-- V",vx=392-volts.length*8;
-    outline(vx-19,284,11,8,black);rect(vx-8,286,2,4,black);
+    const volts=millivolts?(Math.floor(millivolts/10)/100).toFixed(2)+" V":"-- V",vx=392-volts.length*8;
+    const ink=millivolts && millivolts<2800?red:black;
+    outline(vx-19,284,11,8,ink);rect(vx-8,286,2,4,ink);
+    const fill=Math.floor(9*(Math.min(millivolts||0,3000)-2700)/300);
+    if(fill>0)rect(vx-18,286,fill,4,ink);
     status(volts,vx,293,millivolts&&millivolts<2800?red:black);
   }
   return {uses,recordParts,render};
@@ -3534,7 +3567,14 @@ const OMScreen = (() => {
       language:value.language??"zh",style:OMProtocol.calendarStyle(value.style??0),date:value.date??"",page:value.page??0,source:value.source??0,
       slot:value.slot??255,fit:value.fit??"contain",frequency:value.frequency??0,reminderText:value.reminderText??"",reminderDue:value.reminderDue??"",background:value.background??null,confirmed:value.confirmed??null};
     if(typeof p.reminderText!=="string" || p.reminderText.length>10)throw Error("提醒内容最多 10 个字");
-    if(typeof p.reminderDue!=="string" || (p.reminderDue && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(p.reminderDue)))throw Error("截止时间无效");
+    if(typeof p.reminderDue!=="string")throw Error("截止时间无效");
+    if(p.reminderDue) {
+      const match=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(p.reminderDue);
+      if(!match)throw Error("截止时间无效");
+      const [year,month,day,hour,minute,second]=match.slice(1).map(v=>Number(v||0));
+      if(year<1970 || year>2105 || month<1 || month>12 || day<1 || day>new Date(Date.UTC(year,month,0)).getUTCDate() || hour>23 || minute>59 || second>59)throw Error("截止时间无效");
+      if(!second)p.reminderDue=p.reminderDue.slice(0,16);
+    }
     if(value.version!==undefined && value.version!==1 || !types.includes(p.content) || !["auto","snapshot"].includes(p.update) ||
        ![0,2,3].includes(p.country) || !["zh","en"].includes(p.language) || ![0,1,2,4,5,10,11,12,14].includes(p.style) ||
        !integer(p.page,0,15) || ![0,1].includes(p.source) || !(p.slot===255 || integer(p.slot,0,44)) ||
@@ -3622,12 +3662,12 @@ const OMScreen = (() => {
       else if(["calendar","photo","reminder"].includes(type)){$("screen-update").value="auto";$("calendar-date").value="";}
       persist();
     }
-    if(tab==="course"&&!$("course-frame").getAttribute("src"))$("course-frame").src="timetable.html?embedded=1&v=0.8.40";
+    if(tab==="course"&&!$("course-frame").getAttribute("src"))$("course-frame").src="timetable.html?embedded=1&v=0.8.41";
     status();
   }
   function openCourse(day){
     pendingDay=integer(day,0,6)?day:null;
-    const frame=$("course-frame");if(!frame.getAttribute("src"))frame.src="timetable.html?embedded=1&v=0.8.40";
+    const frame=$("course-frame");if(!frame.getAttribute("src"))frame.src="timetable.html?embedded=1&v=0.8.41";
     sendSelection();
     frame.scrollIntoView?.({behavior:"smooth",block:"start"});
   }
@@ -3663,7 +3703,7 @@ const OMScreen = (() => {
       return year;
     }
     const next=parse(input,capture());exportPlan("elink42-screen-plan-before-import.json");hooks.save(next);tableDirty=false;restore();
-    $("course-frame").removeAttribute("src");if(["day","week"].includes(current().content)){$("course-frame").src="timetable.html?embedded=1&v=0.8.40";pendingDay=null;}
+    $("course-frame").removeAttribute("src");if(["day","week"].includes(current().content)){$("course-frame").src="timetable.html?embedded=1&v=0.8.41";pendingDay=null;}
     $("plan-state").textContent="方案已导入到网页；原方案已导出备份。确认预览后再应用到设备。";
   }
   function confirmed(runtime,name,appliedSignature){
@@ -3690,7 +3730,10 @@ const OMScreen = (() => {
   }
   function init(callbacks){
     hooks=callbacks;
-    for(const id of ["reminder-text","reminder-due"])$(id).addEventListener("input",()=>{persist();hooks.preview();});
+    for(const id of ["reminder-text","reminder-due"])$(id).addEventListener("input",()=>{
+      const input=$(id);input.setCustomValidity?.("");
+      try{persist();hooks.preview();}catch(error){input.setCustomValidity?.(error.message);input.reportValidity?.();}
+    });
     $("screen-content").addEventListener("change",()=>{if(["calendar","photo"].includes($("screen-content").value))$("screen-update").value="auto";const p=capture();fields(p);persist();hooks.show(p.content);if(["day","week"].includes(p.content))openCourse();});
     $("school-view").addEventListener("change",()=>{$("screen-content").value=$("school-view").value;persist();hooks.preview();});
     for(const id of ["screen-update","school-page","calendar-date","sdk-month-style","calendar-layout","calendar-language","photo-country","photo-language","photo-fit","photo-slot","gallery-source","auto-frequency"])
@@ -3925,7 +3968,7 @@ const OMScreen = (() => {
       else window.sessionStorage?.removeItem("elink42-course-device-v1");
     } catch (_) { /* Optional editor handoff must not interrupt device queries when session storage is unavailable. */ }
     $("device-mac").textContent = info?.mac || "—";
-    $("device-voltage").textContent = info?.millivolts == null ? "—" : (Math.round(info.millivolts / 10) / 100).toFixed(2) + " V";
+    $("device-voltage").textContent = info?.millivolts == null ? "—" : (Math.floor(info.millivolts / 10) / 100).toFixed(2) + " V";
     $("device-voltage").classList.toggle("low-voltage", info?.millivolts != null && info.millivolts < 2800);
     $("device-info-hint").textContent = OMI18n.t(!client.ready ? "连接后读取设备电压和 MAC。" :
       !client.deviceInfoSupported ? "设备信息与初始页需要 v32 或更新固件" :
@@ -4207,6 +4250,7 @@ const OMScreen = (() => {
       await preview();
       if(OMRotation.supported(client)){await OMRotation.read(client);if(!keepProfile && client.offlineRotation.frequency)$("auto-frequency").value=String(client.offlineRotation.frequency);}
     } else if (client.board.name === OMProtocol.OTA_MARKER) {
+      await preview();
       try { await client.operation(() => OMOTA.readRevision(client)); }
       catch (error) { log(error.message); throw Error(OMI18n.t("无法核对固件版本，请重新连接后重试；没有发送升级命令。")); }
       if(client.firmwareRevision===34)await showMigrationProbe();
@@ -4514,7 +4558,7 @@ const OMScreen = (() => {
   }
   async function rememberPicture(slot,source){
     await client.operation(async()=>{
-      await client.write(Uint8Array.of(0x56,slot,Number(source)));await client.readCalendar();
+      await client.storageCommand(Uint8Array.of(0x56,slot,Number(source)));await client.readCalendar();
       if(client.config.photoSlot!==slot || client.config.photoSource!==Number(source))throw Error(OMI18n.t("显示图片位置读回不符"));
     });
   }

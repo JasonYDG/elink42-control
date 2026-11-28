@@ -36,6 +36,7 @@ const OMSdkOTA=(()=>{
     const view=new DataView(reply.buffer,reply.byteOffset,reply.byteLength);
     const value={state:reply[3],error:reply[4],model:reply[5],millivolts:view.getUint16(6,true),revision:view.getUint32(8,true),
       received:view.getUint32(12,true),crc:view.getUint32(16,true),size:view.getUint32(20,true),runningCrc:view.getUint32(24,true)};
+    if(client.device===device)client.setVoltage?.(value.millivolts);
     client.sdkOtaState={...value,command:op,reply:Array.from(reply,b=>b.toString(16).padStart(2,'0')).join('')};
     if(value.state===7){
       client.log?.(describe(client.sdkOtaState));

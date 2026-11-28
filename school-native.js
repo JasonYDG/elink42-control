@@ -83,7 +83,7 @@ const OMSchool = (() => {
     return {format:r[2],slot:r[3],source:r[4],page:r[5],flags:r[6],mode:r[7],crc:r[8]|r[9]<<8,valid:!!r[10],dataCrc:r.length===15?new DataView(r.buffer,r.byteOffset,r.byteLength).getUint32(11,true):null};
   }
   async function apply(client,options,external,progress=()=>{},record=null) {
-    if(record?!record.supported(client):!supported(client))throw Error(record?"新版字体的离线提醒需要 SDK 18，请先升级。":"课表自动更新需要 SDK 16，请先升级；SDK 15 可使用发送当前画面。");
+    if(record?!record.supported(client):!supported(client))throw Error(OMI18n.t(record?(record.format===5?"当前固件不支持所选地区月历，请先升级。":"红底大字离线提醒需要 SDK 38。"):"课表自动更新需要 SDK 16，请先升级；SDK 15 可使用发送当前画面。"));
     const oldCountry=client.config.layout,country=options.country??oldCountry,region=OMCalendar.byId(country)?.code||"CN";
     const prepared=record?record.bytes:await pack(options);if(!record)await frame({...options,date:OMCalendar.localDate(region,options.date)},prepared);
     const format=record?record.format:2,dataCrc=OMArchive.crc32(prepared);
@@ -113,17 +113,20 @@ const OMSchool = (() => {
     try {
       await client.operation(async()=>{
         client.requireRefreshStatus();await client.waitForDisplay();await client.command(OMProtocol.time(options.date,0,OMCalendar.zone(OMCalendar.byId(country)?.code||"CN",options.date)));
-        await client.write(Uint8Array.of(0x57,slot,Number(external),page));
-        const selected=await state(client,null,!reminder);if(selected.format!==format || selected.slot!==slot || selected.source!==Number(external) || selected.page!==page || selected.crc!==saved.crc || selected.dataCrc!==null && selected.dataCrc!==dataCrc)throw Error("应用记录选择或完整内容校验不符");
+        if(client.sdkRevision>=39)await client.command(Uint8Array.of(0x57,slot,Number(external),page));
+        else await client.write(Uint8Array.of(0x57,slot,Number(external),page));
+        const selected=await state(client,null,!reminder);if(selected.format!==format || selected.slot!==slot || selected.source!==Number(external) || selected.page!==page || selected.crc!==saved.crc || selected.dataCrc!==null && selected.dataCrc!==dataCrc){const error=Error("应用记录选择或完整内容校验不符");error.code="DISPLAY_NOT_READY";throw error;}
       });
       await client.internationalCalendar(country,"zh",false,255,false,report(75,24),options.date,"prepared",style,reminder && client.sdkRevision>=39);
       const active=await client.operation(()=>state(client));if(active.format!==format || active.flags!==flags || active.mode!==1 || active.slot!==slot || active.source!==Number(external) || active.crc!==saved.crc || active.dataCrc!==null && active.dataCrc!==dataCrc)throw Error("应用记录启用读回不符");
     } catch(error) {
+      if(Object.hasOwn(error,"millivolts"))throw error;
       let restored=false;
       if(client.device?.id===identity && client.device?.gatt.connected){
         try{await client.operation(async()=>{
           await client.waitForDisplay();await client.command(OMProtocol.time(options.date,0,OMCalendar.zone(OMCalendar.byId(country)?.code||"CN",options.date)));
-          await client.write([2,3,4,5].includes(old.format)?Uint8Array.of(0x57,old.slot,old.source,old.page):Uint8Array.of(0x56,old.slot,old.source));
+          const select=[2,3,4,5].includes(old.format)?Uint8Array.of(0x57,old.slot,old.source,old.page):Uint8Array.of(0x56,old.slot,old.source);
+          if(client.sdkRevision>=39)await client.command(select);else await client.write(select);
           const seq=client.nextSequence();const r=await client.request(Uint8Array.of(0x24,0x4A,oldCountry,old.flags,seq),b=>b.length===7&&b[0]===0x55&&b[2]===0x4A,"恢复原显示设置");
           if(r[1]!==old.flags || r[5]!==old.slot || r[6]!==old.source)throw Error("原设置读回不符");
           if(rotation.frequency)await client.command(Uint8Array.of(0x26,rotation.frequency,rotation.photo?1:0));

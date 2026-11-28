@@ -138,8 +138,11 @@ const OMGermanMonth = (() => {
       });
     }
     rect(9,277,382,1,black);status(deviceName||"--",11,293,black);
-    const volts=millivolts?(Math.round(millivolts/10)/100).toFixed(2)+" V":"-- V",vx=392-volts.length*8;
-    outline(vx-19,284,11,8,black);rect(vx-8,286,2,4,black);
+    const volts=millivolts?(Math.floor(millivolts/10)/100).toFixed(2)+" V":"-- V",vx=392-volts.length*8;
+    const ink=millivolts && millivolts<2800?red:black;
+    outline(vx-19,284,11,8,ink);rect(vx-8,286,2,4,ink);
+    const fill=Math.floor(9*(Math.min(millivolts||0,3000)-2700)/300);
+    if(fill>0)rect(vx-18,286,fill,4,ink);
     status(volts,vx,293,millivolts&&millivolts<2800?red:black);
   }
   return {uses,recordParts,render};
