@@ -86,7 +86,9 @@ const OMSdkOTA=(()=>{
         if(client.deviceInfoSupported){
           const info=await client.readDeviceInfo();requireVoltage(info?.millivolts,client.sdkRevision);
         }
-        await client.waitForDisplay();await client.initialize();
+        await client.waitForDisplay();
+        if(client.ensureTransferCapacity)await client.ensureTransferCapacity();
+        else await client.initialize();
         if(client.payload<66 || client.reportedPayload<28)throw failure("本连接传输容量不足，请使用支持 MTU 协商的浏览器重新连接。");
         const before=await request(client,0x60,[],true);
         requireVoltage(before.millivolts,before.revision);
@@ -95,12 +97,15 @@ const OMSdkOTA=(()=>{
         phase='准备暂存区';await request(client,0x61,pkg.header);await wait(client,3,progress);
         phase='传输固件';
         let crc=0xFFFFFFFF;
+        const began=Date.now();
         for(let off=0;off<pkg.image.length;){
           const data=pkg.image.subarray(off,off+client.payload-6),offset=new Uint8Array(4);
           new DataView(offset.buffer).setUint32(0,off,true);
           const state=await request(client,0x62,[...offset,...data]);crc=crcUpdate(crc,data);off+=data.length;
           if(state.state!==3 || state.received!==off || state.crc!==((crc^0xFFFFFFFF)>>>0))throw failure("设备接收位置或 CRC 未确认，已停止，不会自动重发。");
-          progress?.(Math.floor(off/pkg.size*96)+2,OMI18n.t("正在传输 SDK 固件，图库保持保留…"));
+          const elapsed=(Date.now()-began)/1000,rate=off/elapsed;
+          const speed=elapsed>=1?" · "+(rate/1024).toFixed(2)+" KiB/s · ETA "+Math.ceil((pkg.size-off)/rate)+" s":"";
+          progress?.(Math.floor(off/pkg.size*96)+2,OMI18n.t("正在传输 SDK 固件，图库保持原样")+speed);
         }
         phase='完整镜像读回校验';await request(client,0x63);await wait(client,5,progress);
         phase='提交升级';
@@ -153,7 +158,7 @@ const OMSdkOTA=(()=>{
           progress?.(99,"正在逐页初始化迁移后的升级区；请保持供电");await client.pause(20);
         }
         if(reply[6]!==1)throw failure("迁移初始化未在限定步骤内完成，已停止。");
-        client.reportedPayload=reply[7];client.payload=Math.min(reply[7],client.transferPayload||180);
+        client.reportedPayload=reply[7];client.payload=Math.min(reply[7],client.transferPayload||244);
         const gallery=await client.storageState(false);
         if(gallery.photoCount!==10 || !gallery.applicationSlots?.length)throw failure("迁移后的照片区或应用区未确认，已停止。");
         for(const slot of gallery.availableSlots){const row=await client.slotMetadata(slot,false);if(row.valid)throw failure("迁移图库不是已确认的空目录，已停止以保留数据。");}

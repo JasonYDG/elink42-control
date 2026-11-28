@@ -66,6 +66,21 @@ const OMReminder = (() => {
     }
     return encoder.encode(value.slice(0,best)).length;
   }
+  function titleLatin(glyph,source,target){
+    const row=y=>glyph.bits.subarray(y*glyph.pitch,(y+1)*glyph.pitch);
+    let first=0,last=glyph.h;
+    while(first<last && !row(first).some(Boolean))first++;
+    while(last>first && !row(last-1).some(Boolean))last--;
+    if(first===last)return glyph;
+    // Fit the Latin capital line box to 16 px Han ink while keeping descenders
+    // and punctuation in their proportional positions.
+    const scale=target.height/source.height;
+    const map=y=>target.top+Math.round((y-source.top)*scale);
+    const y=map(glyph.y+first), h=Math.max(1,map(glyph.y+last)-y);
+    const bits=new Uint8Array(h*glyph.pitch);
+    for(let i=0;i<h;i++)bits.set(row(first+Math.min(last-first-1,Math.floor((i+0.5)*(last-first)/h))),i*glyph.pitch);
+    return {...glyph,y,h,bits};
+  }
   async function pack(options){
     const data=entries(options),device=CourseTable.deviceInfo(options).deviceName||"设备未连接";
     const key=JSON.stringify([data.rows,data.heading,device]);if(cache?.key===key)return cache.bytes.slice();
@@ -80,7 +95,9 @@ const OMReminder = (() => {
       const han=face?hanMain:hanSmall, latin=face?latinMain:latinSmall;
       for(const code of [...chars].map(char=>char.codePointAt(0)).sort((a,b)=>a-b)){
         const strike=latin.has(code)?latin:han;
-        const g=OMCalendarFont.nativeGlyph(strike,code,face,baselines[face]);
+        let g=OMCalendarFont.nativeGlyph(strike,code,face,baselines[face]);
+        if(face===2 && strike===latin)
+          g=titleLatin(g,{top:baselines[face]-15,height:15},{top:baselines[face]-14,height:16});
         glyphs.push(g);
         advances[face].set(String.fromCodePoint(code),g.advance/64);
       }

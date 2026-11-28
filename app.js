@@ -92,18 +92,23 @@
       if(english)english.disabled=client.ready && !(client.sdkRevision>=6);
     }
     if($("sdk-ota-panel")){
+      const secure=typeof SecureUpdate!=="undefined" && SecureUpdate.supported(client);
       const sdkSupported=typeof OMSdkOTA!=="undefined" && OMSdkOTA.supported(client);
-      const ready=client.ready && sdkSupported && !client.busy && !uiBusy && !schedulerRunning;
+      const ready=client.ready && (secure || sdkSupported) && !client.busy && !uiBusy && !schedulerRunning;
       const revision=Number($("sdk-ota-panel").dataset.revision);
       const model=client.ready && client.config?.model;
       const panel=model===2?"SSD1619":model===5?"JD79668":"";
       $("sdk-ota-panel").hidden=!sdkView;$("legacy-ota-content").hidden=sdkView;
       $("sdk-ota-bundled").disabled=!ready || !panel || !Number.isInteger(client.sdkRevision) || client.sdkRevision>revision;
-      const label=client.ready && client.sdkRevision>revision?"设备版本高于内置包":client.ready && client.sdkRevision===revision?"重新刷入内置":"刷入内置";
-      $("sdk-ota-bundled").textContent=OMI18n.t(label)+" SDK "+revision+(panel?" · "+panel:"");
+      const label=client.ready && client.sdkRevision>revision?"设备版本高于内置包":!secure && client.ready && client.sdkRevision===revision?"重新刷入内置":"刷入内置";
+      const firmwareLabel=secure?"安全 OTA "+$("sdk-ota-panel").dataset.secureRevision:"SDK "+revision;
+      $("sdk-ota-bundled").textContent=OMI18n.t(label)+" "+firmwareLabel+(panel?" · "+panel:"");
       $("sdk-ota-power-hint").textContent=client.ready && sdkSupported?`当前 SDK ${client.sdkRevision} 的 OTA 门限为 ${(OMSdkOTA.minimumMillivolts(client.sdkRevision)/1000).toFixed(2)} V。SDK19起支持2.80 V；SDK2–18的本次升级仍需达到旧固件的2.90 V。`:"SDK19起 OTA 门限为2.80 V；SDK2–18仍为2.90 V。门限由当前设备固件决定，升级后会核对版本和运行镜像。";
-      $("sdk-ota-start").disabled=!ready || !sdkPackage || !$("sdk-ota-consent").checked;
-      $("sdk-ota-abort").disabled=!ready;
+      if(client.ready && secure)$("sdk-ota-power-hint").textContent=
+        `可使用内置签名升级包或选择同屏型文件。最低电压为 ${model===5?"2.90":"2.80"} V，重启后会核对镜像和激活状态。`;
+      $("sdk-ota-start").disabled=!ready || !sdkPackage || sdkPackage.model!==model ||
+        !!sdkPackage.secure!==secure || !$("sdk-ota-consent").checked;
+      $("sdk-ota-abort").disabled=!ready || secure;
       $("sdk-ota-inspect").disabled=!ready;
       $("sdk-ota-file").disabled=$("sdk-ota-consent").disabled=uiBusy || client.busy || schedulerRunning;
     }
@@ -403,7 +408,7 @@
     }
     if(!$("content-editor").parentElement)return;
     const main=document.querySelector("main"),oldAside=main.querySelector("aside"),header=document.querySelector("header"),rail=document.createElement("aside");
-    rail.className="navigation-rail";rail.append(document.querySelector(".primary-nav"),document.querySelector(".site-links"));main.prepend(rail);
+    rail.className="navigation-rail";rail.append(document.querySelector(".primary-nav"));main.prepend(rail);
     const settings=$("settings-editor"),device=$("device-panel");
     settings.prepend($("compatibility"),$("device-details"),oldAside.querySelector(".device-extras"));header.insertBefore(device,header.querySelector(".header-tools"));oldAside.remove();
     const backup=document.createElement("details"),summary=document.createElement("summary");summary.dataset.i18n="导入 / 导出方案";summary.textContent=OMI18n.t(summary.dataset.i18n);backup.className="plan-backup";backup.append(summary,document.querySelector(".plan-actions"));$("screen-workbench").append(backup);
@@ -476,7 +481,7 @@
       if (saved) saved.name = name;
       else data.devices.push({id: client.device.id, name});
     });
-    $("saved-device").value = client.device.id; await preview();
+    $("saved-device").value = client.device.id;
     if (OMProtocol.sdkBoard(client.board)) {
       if(client.deviceInfoSupported && !client.deviceInfo)await client.operation(()=>client.readDeviceInfo());
       await client.operation(()=>client.readRuntime());
@@ -515,20 +520,30 @@
       sdkPackage=null;const file=$("sdk-ota-file").files[0];
       $("sdk-ota-consent").checked=false;update();
       if(!file)return;
-      sdkPackage=await OMSdkOTA.parse(await file.arrayBuffer());
-      $("sdk-ota-state").textContent=file.name+" · SDK "+sdkPackage.revision+" · "+(sdkPackage.model===2?"SSD1619":"JD79668")+" · "+sdkPackage.size+" B";
+      const data=await file.arrayBuffer();
+      const pkg=typeof SecureUpdate!=="undefined" && SecureUpdate.format(data)?
+        await SecureUpdate.parse(data):await OMSdkOTA.parse(data);
+      if($("sdk-ota-file").files[0]!==file)return;
+      sdkPackage=pkg;
+      const label=pkg.secure?"加密 OTA "+pkg.version:"SDK "+pkg.revision;
+      $("sdk-ota-state").textContent=file.name+" · "+label+" · "+(pkg.model===2?"SSD1619":"JD79668")+" · "+(pkg.size??pkg.bytes.length)+" B";
+      update();
     },""));
     $("sdk-ota-consent").addEventListener("change",update);
     async function flashSdk(bundled){
       const device=client.device, model=client.config?.model;
-      if(uiBusy || client.busy || schedulerRunning || !client.ready || !OMSdkOTA.supported(client))return;
+      const secure=typeof SecureUpdate!=="undefined" && SecureUpdate.supported(client);
+      if(uiBusy || client.busy || schedulerRunning || !client.ready ||
+          !(secure || OMSdkOTA.supported(client)))return;
       if(!bundled && (!sdkPackage || !$("sdk-ota-consent").checked))throw Error(OMI18n.t("请先选择 SDK 升级包并确认供电稳定。"));
       uiBusy=true;update();
       try{
         let pkg=sdkPackage;
         if(bundled){
           const button=$("sdk-ota-bundled"), revision=Number($("sdk-ota-panel").dataset.revision);
-          const url=button.getAttribute("data-src-"+model), integrity=button.getAttribute("data-integrity-"+model);
+          const kind=secure?"secure-":"";
+          const url=button.getAttribute("data-"+kind+"src-"+model);
+          const integrity=button.getAttribute("data-"+kind+"integrity-"+model);
           if(!url || !integrity || !Number.isInteger(client.sdkRevision) || client.sdkRevision>revision)throw Error(OMI18n.t("升级包与当前 SDK 版本或屏型不匹配，没有开始写入。"));
           $("sdk-ota-state").textContent=OMI18n.t("正在载入内置升级包，请稍候…");
           let data;
@@ -537,10 +552,24 @@
             if(!response.ok)throw Error(String(response.status));
             data=await response.arrayBuffer();
           }catch{throw Error(OMI18n.t("无法读取或校验内置 SDK 包，请刷新页面后重试。"));}
-          pkg=await OMSdkOTA.parse(data);
-          if(pkg.model!==model || pkg.revision!==revision)throw Error(OMI18n.t("升级包与当前 SDK 版本或屏型不匹配，没有开始写入。"));
+          pkg=secure?await SecureUpdate.parse(data):await OMSdkOTA.parse(data);
+          const correctRevision=secure?pkg.version===Number($("sdk-ota-panel").dataset.secureRevision):pkg.revision===revision;
+          if(pkg.model!==model || !correctRevision)throw Error(OMI18n.t("升级包与当前 SDK 版本或屏型不匹配，没有开始写入。"));
         }
         if(!client.ready || client.device!==device || client.config?.model!==model)throw Error(OMI18n.t("升级期间目标设备发生变化，已停止"));
+        if(pkg.model!==model || !!pkg.secure!==secure)throw Error("升级包与当前设备的类型或屏型不匹配。");
+        if(secure){
+          OMScreen.saveBeforeOTA();
+          const notify=(percent,message)=>{$("sdk-ota-state").textContent=message;progress(percent,message);};
+          const result=await SecureUpdate.transfer(client,pkg,notify);
+          $("sdk-ota-consent").checked=false;
+          if(result!=="installed"){
+            client.disconnect();
+            try { await connected(device); }
+            catch(error) { log(error.message); $("sdk-ota-state").textContent+=" 请重新连接屏幕。"; }
+          }
+          return;
+        }
         $("sdk-ota-state").textContent="SDK "+pkg.revision+" · "+(model===2?"SSD1619":"JD79668");
         OMScreen.saveBeforeOTA();log('屏幕方案已保存到本机，开始升级。需要文件备份可使用“导出方案”。');
         const receipt=await OMSdkOTA.transfer(client,pkg,progress);
@@ -552,7 +581,12 @@
     }
     bind("sdk-ota-bundled",()=>flashSdk(true),"");
     bind("sdk-ota-start",()=>flashSdk(false),"");
-    bind("sdk-ota-inspect",async()=>{const state=await OMSdkOTA.inspect(client),text=OMSdkOTA.describe(state);$("sdk-ota-state").textContent=text;log(text);},"");
+    bind("sdk-ota-inspect",async()=>{
+      const secure=typeof SecureUpdate!=="undefined" && SecureUpdate.supported(client);
+      const state=secure?await SecureUpdate.inspect(client):await OMSdkOTA.inspect(client);
+      const text=secure?`加密 OTA ${state.version} · 镜像 ${state.digest} · 已激活`:OMSdkOTA.describe(state);
+      $("sdk-ota-state").textContent=text;log(text);
+    },"");
     bind("sdk-ota-abort",async()=>{await OMSdkOTA.abort(client);$("sdk-ota-state").textContent=OMI18n.t("未提交的升级已取消，原应用和图库仍保留。");});
   }
   bind("set-time", () => { const date = new Date($("custom-time").value); if (!Number.isFinite(+date)) throw Error(OMI18n.t("请选择有效时间")); if(usesRegionRecord() && tab==="calendar")return OMRegionRecord.apply(client,activeRegion(),progress,date); return client.internationalCalendar(client.config.layout,$("calendar-language").value,!!(client.config.alternate&1),client.config.photoSlot,!!client.config.photoSource,progress,date,client.config.alternate&4?"contain":"prepared",client.config.alternate===26?0:client.config.alternate>>3); });
