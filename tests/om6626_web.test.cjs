@@ -358,7 +358,7 @@ for (const payload of [20,180,244]) test(`JD79668 full 30 KB packed transfer and
   assert.deepEqual([...packets[window+1]], [4,0,0,1,143,0,0,1,43,1]);
   const start=packets.findIndex(p=>p[0]===3&&p[1]===0x10);
   assert.deepEqual(Uint8Array.from(packets.slice(start+1).filter(p=>p[0]===4).flatMap(p=>[...p.slice(1)])),frame.packed);
-  assert.ok(packets.every(p=>p.length<=Math.min(payload,180)));
+  assert.ok(packets.every(p=>p.length<=Math.min(payload,244)));
   assert.deepEqual(packets.slice(-3).map(p=>p[0]),[5,6,0]);
   assert.equal(packets.find(p=>p[0]===0x20)[6],0);
 });
@@ -379,7 +379,7 @@ for (const payload of [20, 180, 244]) test(`full 30 KB transfer and SSD1619 sequ
   const planes = new Map([[0x24, []], [0x26, []]]);
   let command;
   for (const packet of packets) {
-    assert.ok(packet.length <= Math.min(payload, 180));
+    assert.ok(packet.length <= Math.min(payload, 244));
     if (packet[0] === 3) command = packet[1];
     if (packet[0] === 4 && planes.has(command)) planes.get(command).push(...packet.slice(1));
   }
@@ -485,7 +485,8 @@ test("transport settings are bounded by negotiated capacity and cannot change mi
   client.setTransfer(60,0);await client.publish({packed:new Uint8Array(30000)},()=>{});
   assert.ok(packets.every(p=>p.length<=60));
   client.busy=true;assert.throws(()=>client.setTransfer(180,0),/传输中/);assert.equal(client.transferPayload,60);
-  client.busy=false;assert.throws(()=>client.setTransfer(181,0),/范围/);assert.throws(()=>client.setTransfer(60,-1),/范围/);
+  client.busy=false;client.setTransfer(244,0);assert.equal(client.payload,180);
+  assert.throws(()=>client.setTransfer(245,0),/范围/);assert.throws(()=>client.setTransfer(60,-1),/范围/);
 });
 
 function statusPeripheral() {
