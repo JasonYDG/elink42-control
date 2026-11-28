@@ -25,7 +25,7 @@ class OMClient {
   get canPublish() { return [2, 5].includes(this.config?.model); }
   get deviceInfoSupported() { return OMProtocol.sdkBoard(this.board) ? !!(this.sdkCapabilities & 1) : this.firmwareRevision >= 32 && this.board?.name === OMProtocol.OTA_MARKER; }
   setTransfer(payload, delay) {
-    OMProtocol.integer(payload, 20, 180, OMI18n.t("传输上限")); OMProtocol.integer(delay, 0, 100, OMI18n.t("包间隔"));
+    OMProtocol.integer(payload, 20, 244, OMI18n.t("传输上限")); OMProtocol.integer(delay, 0, 100, OMI18n.t("包间隔"));
     if (this.busy) throw Error(OMI18n.t("传输中无法修改包设置"));
     this.transferPayload = payload; this.packetDelay = delay;
     this.payload = Math.min(this.reportedPayload || 20, payload);
@@ -110,7 +110,8 @@ class OMClient {
     try {
       this.device = existingDevice || await navigator.bluetooth.requestDevice({
         filters: [{namePrefix: "ELINK42-"}, {namePrefix: "GCLab_EPD_"}, {services: [OMProtocol.SERVICE]}],
-        optionalServices: [OMProtocol.SERVICE, "0000fe59-0000-1000-8000-00805f9b34fb", OMProtocol.ONMICRO_DFU_SERVICE],
+        optionalServices: [OMProtocol.SERVICE, "0000fe59-0000-1000-8000-00805f9b34fb", OMProtocol.ONMICRO_DFU_SERVICE,
+          "93adab00-76ce-468d-8bd8-f2420ecc4172"],
       });
       for (let attempt = 0; ; attempt++) {
         try { await this.openConnection(); break; }
@@ -361,6 +362,17 @@ class OMClient {
       await this.pause(250);
     }
   }
+  async ensureTransferCapacity() {
+    if(this.sdkCapabilities&4096) {
+      const seq=this.nextSequence();
+      const reply=await this.request(Uint8Array.of(0x24,0x55,seq),
+        b=>b.length===4 && b[0]===0x5E && b[1]===seq && b[2]===1,"读取协商包长");
+      this.reportedPayload=OMProtocol.integer(reply[3],20,244,"协商包长");
+      this.payload=Math.min(this.reportedPayload,this.transferPayload||244);
+    } else if(!this.reportedPayload) {
+      await this.initialize();
+    }
+  }
   async initialize() {
     await this.waitForDisplay();
     if(this.board?.name===OMProtocol.OTA_MARKER && this.firmwareRevision===null) await OMOTA.readRevision(this);
@@ -372,7 +384,7 @@ class OMClient {
       else await this.write(Uint8Array.of(1));
       const size = Number(OMProtocol.text(await mtu.promise).slice(4));
       if (!Number.isInteger(size) || size < 20 || size > 512) throw Error(OMI18n.t("设备返回的传输大小无效"));
-      this.payload = Math.min(size, this.transferPayload || 180);
+      this.payload = Math.min(size, this.transferPayload || 244);
       this.reportedPayload = size;
       this.log(OMI18n.t("原屏型初始化完成，设备回执 ") + OMProtocol.text(await initialized.promise));
       await this.waitForDisplay(true);
@@ -412,7 +424,7 @@ class OMClient {
     }
     return this.calendarProtocol===2;
   }
-  async internationalCalendar(country, language, photo, slot, external, progress, date = new Date(), fit="contain", style=0) {
+  async internationalCalendar(country, language, photo, slot, external, progress, date = new Date(), fit="contain", style=0, recordSelected=false) {
     style=OMProtocol.calendarStyle(style);
     OMProtocol.integer(country,0,5,OMI18n.t("Country"));
     if (!["en","zh"].includes(language) || typeof photo!=="boolean" || typeof external!=="boolean") throw Error(OMI18n.t("Invalid calendar settings"));
@@ -432,13 +444,13 @@ class OMClient {
       this.requireRefreshStatus();
       if (!await this.readCalendar()) throw Error(OMI18n.t("Calendar configuration requires firmware revision 6 or later. Update firmware and reload this page."));
       await this.waitForDisplay();
-      await this.command(OMProtocol.time(date,0,OMCalendar.zone(code,date)));
+      if(!recordSelected)await this.command(OMProtocol.time(date,0,OMCalendar.zone(code,date)));
       if(this.sdkRevision>=16 && (style<6 || style>=9 && style!==15)){
         const rotation=await this.request(Uint8Array.of(0x24,0x49,0x52),b=>b[0]===0x58,"核对自动换图");
         if(rotation.length!==6 || ![0,3,4,5].includes(rotation[2]))throw Error("自动换图状态无效");
         if(rotation[2])await this.command(Uint8Array.of(0x26,0,photo?1:0));
       }
-      await this.initialize();
+      if(!recordSelected)await this.initialize();
       if(photo){
         OMProtocol.integer(slot,0,44,"Slot");
         const state=await this.storageState(external);
@@ -479,6 +491,8 @@ class OMClient {
       const error = Error(OMI18n.t(external?"外置 Flash 未检测到或布局不兼容，原数据已保留。请核对硬件和图库布局。":"图库未挂载，原有数据已保留。请先备份并核对存储布局；不要直接擦除设备。")); error.code = "DISPLAY_NOT_READY"; throw error;
     }
     const state=OMProtocol.storage(reply, external);
+    if((this.sdkCapabilities&512) && reply[1]===state.count)
+      state.slotValidity=reply.slice(36);
     if(this.sdkCapabilities&512){
       const seq=this.nextSequence(),layout=await this.request(Uint8Array.of(0x24,0x47,Number(external),seq),b=>b[0]===0x5F&&b[1]===seq,"读取照片区和应用区");
       return OMProtocol.storageLayout(layout,state);
@@ -493,6 +507,19 @@ class OMClient {
   storedFormat(row) {
     if (!row.valid || row.width !== 400 || row.height !== 300 || row.size !== 30000 ||
         row.color !== (this.config.model === 5 ? 3 : 2)) throw Error(OMI18n.t("槽位图片格式不符合当前屏型，已停止显示以保留设备数据"));
+  }
+  async applicationRecords(external) {
+    if(!(this.sdkCapabilities&512))return this.gallery(external);
+    return this.operation(async()=>{
+      await this.waitForDisplay();
+      await this.ensureTransferCapacity();
+      const state=await this.storageState(external),slots=[];
+      for(const slot of state.applicationSlots){
+        const empty=state.slotValidity?.[slot]===0;
+        slots.push(empty?{slot,valid:false}:await this.slotMetadata(slot,external));
+      }
+      return {...state,slots};
+    });
   }
   async gallery(external = false) {
     return this.operation(async () => {
@@ -530,28 +557,48 @@ class OMClient {
       return this.config.model===5?{packed:bytes}:{black:bytes.slice(0,15000),red:bytes.slice(15000)};
     });
   }
-  async store(frame, slot, external, progress) {
+  async removeApplicationRecord(slot,external,crc) {
+    return this.operation(async()=>{
+      await this.waitForDisplay();
+      const row=await this.slotMetadata(slot,external);
+      if(!row.valid || !(row.color&128) || row.crc!==crc)return;
+      await this.write(Uint8Array.of(external?0x4F:0x43,slot));
+      if((await this.slotMetadata(slot,external)).valid)
+        throw Error("旧应用记录未确认清理");
+    });
+  }
+  async store(frame, slot, external, progress, storage=null) {
     const school=frame?.school||frame?.reminder||frame?.region;
     if(frame?.region && !OMRegional.supported(this))throw Error("地区月历需要 SDK 32");
     const outline=frame?.reminder && school instanceof Uint8Array && String.fromCharCode(...school.subarray(0,7))==="ELREM02";
     if(school && (!(school instanceof Uint8Array) || school.length!==30000 || (frame.region?!OMRegional.supported(this):frame.reminder?!(this.sdkRevision>=(outline?18:17) && (this.sdkCapabilities&(outline?256:128))):!(this.sdkRevision>=15 && (this.sdkCapabilities&32)))))throw Error(OMI18n.t("原生记录格式或固件能力不匹配"));
     const bytes = school?school.slice():OMProtocol.imageBytes(frame, this.config?.model), crc = OMProtocol.crc16(bytes);
+    const used=school && (this.sdkCapabilities&4096)?new DataView(bytes.buffer).getUint16(8,true):bytes.length;
+    const length=used>=24 && used<bytes.length && !bytes.subarray(used).some(Boolean)?used:bytes.length;
     OMProtocol.integer(slot, 0, 44, OMI18n.t("槽位"));
     return this.operation(async () => {
-      await this.initialize();
-      const state = await this.storageState(external);
+      if(school) {
+        await this.waitForDisplay();
+        if(!storage || !this.reportedPayload)await this.ensureTransferCapacity();
+      } else await this.initialize();
+      const state = school && storage?.external===external?storage:await this.storageState(external);
       if (slot >= state.count || state.type !== (this.config.model === 5 ? 3 : 2)) throw Error(OMI18n.t("槽位或色彩格式不符"));
       if(!state.availableSlots.includes(slot))throw Error("该卡槽属于受保护分区，未写入数据");
       const previous = await this.slotMetadata(slot, external);
       if (previous.valid) throw Error(OMI18n.t("此槽位已有图片。先备份所需内容并手动删除，再保存新图"));
-      const start = new Uint8Array(7), view = new DataView(start.buffer);
+      const start = new Uint8Array(length<bytes.length?9:7), view = new DataView(start.buffer);
       start[0] = external ? 0x4C : 0x40; start[1] = slot;
       view.setUint16(2, 400, true); view.setUint16(4, 300, true); start[6] = this.config.model === 5 ? 3 : 2;
       if(school)start[6]|=128;
+      if(start.length===9)view.setUint16(7,length,true);
       await this.write(start);
-      for (let off = 0; off < bytes.length; off += this.payload - 1) {
-        await this.write(Uint8Array.of(external ? 0x4D : 0x41, ...bytes.subarray(off, off + this.payload - 1)));
-        progress(Math.min(99, Math.floor((off + this.payload - 1) / 300)), OMI18n.t("保存图片至空槽 ") + slot);
+      const began=Date.now();
+      for (let off = 0; off < length; off += this.payload - 1) {
+        const end=Math.min(length,off+this.payload-1);
+        await this.write(Uint8Array.of(external ? 0x4D : 0x41, ...bytes.subarray(off,end)));
+        const elapsed=(Date.now()-began)/1000,rate=end/elapsed;
+        const speed=elapsed>=1?" · "+(rate/1024).toFixed(2)+" KiB/s · ETA "+Math.ceil((length-end)/rate)+" s":"";
+        progress(Math.min(99,Math.floor(end*100/length)),(school?"写入应用记录 ":OMI18n.t("写入图片暂存 "))+end+"/"+length+" B"+speed);
       }
       await this.write(Uint8Array.of(external ? 0x4E : 0x42));
       const row = await this.slotMetadata(slot, external);

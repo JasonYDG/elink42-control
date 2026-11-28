@@ -152,9 +152,6 @@ html[data-screen-scene="true"] .publish-row,html[data-screen-scene="true"] .save
 .editor > div[role=tabpanel] > button { margin: 4px 6px 8px 0; }
 #ota-package,#sdk-ota-state { overflow-wrap: anywhere; }
 footer { text-align: center; font-size: 11px; color: var(--muted); max-width: 1180px; margin: 10px auto 32px; padding: 0 20px; }
-.site-links { max-width: 1208px; margin: 14px auto; padding: 0 14px; display: flex; gap: 18px; flex-wrap: wrap; }
-.site-links a { color: var(--muted); font-size: 12px; text-underline-offset: 4px; }
-.site-links a:hover { color: var(--accent); }
 [hidden] { display: none !important; }
 .primary-nav { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; margin-bottom:16px; }
 .primary-nav button { padding:10px 6px; border-color:var(--line); }
@@ -241,7 +238,6 @@ main { max-width:1560px; margin:24px auto; padding:0 28px; grid-template-columns
 .primary-nav button { text-align:left; border-color:transparent; background:transparent; padding:11px 16px; font-size:14px; border-radius:8px; }
 .primary-nav button[aria-pressed=true] { border-color:transparent; background:var(--soft); color:var(--accent); }
 .primary-nav button:nth-child(6) { margin-top:24px; }
-.site-links { padding:0 16px; margin:0; }
 .workspace { display:grid; grid-template-columns:minmax(300px,1fr) minmax(450px,1.08fr); grid-template-areas:"plan preview" "editor preview" "rotation preview" "status status"; gap:18px; align-items:start; }
 .panel { border-radius:12px; box-shadow:none; padding:22px; }
 .screen-workbench { grid-area:plan; }
@@ -321,7 +317,6 @@ html[data-section=gallery] .workspace { grid-template-areas:"editor preview" "ro
   .header-tools select { min-width:95px; }
   main { display:flex; flex-direction:column; padding:0 16px; margin:12px auto; gap:12px; }
   .navigation-rail { position:static; width:100%; }
-  .navigation-rail .site-links { display:none; }
   .primary-nav { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); position:static; padding:0; gap:3px; background:transparent; }
   .primary-nav button { text-align:center; padding:9px 4px; font-size:12px; min-height:44px; }
   .primary-nav button:nth-child(6) { margin:0; }

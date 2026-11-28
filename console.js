@@ -318,7 +318,7 @@ class OMClient {
   get canPublish() { return [2, 5].includes(this.config?.model); }
   get deviceInfoSupported() { return OMProtocol.sdkBoard(this.board) ? !!(this.sdkCapabilities & 1) : this.firmwareRevision >= 32 && this.board?.name === OMProtocol.OTA_MARKER; }
   setTransfer(payload, delay) {
-    OMProtocol.integer(payload, 20, 180, OMI18n.t("传输上限")); OMProtocol.integer(delay, 0, 100, OMI18n.t("包间隔"));
+    OMProtocol.integer(payload, 20, 244, OMI18n.t("传输上限")); OMProtocol.integer(delay, 0, 100, OMI18n.t("包间隔"));
     if (this.busy) throw Error(OMI18n.t("传输中无法修改包设置"));
     this.transferPayload = payload; this.packetDelay = delay;
     this.payload = Math.min(this.reportedPayload || 20, payload);
@@ -403,7 +403,8 @@ class OMClient {
     try {
       this.device = existingDevice || await navigator.bluetooth.requestDevice({
         filters: [{namePrefix: "ELINK42-"}, {namePrefix: "GCLab_EPD_"}, {services: [OMProtocol.SERVICE]}],
-        optionalServices: [OMProtocol.SERVICE, "0000fe59-0000-1000-8000-00805f9b34fb", OMProtocol.ONMICRO_DFU_SERVICE],
+        optionalServices: [OMProtocol.SERVICE, "0000fe59-0000-1000-8000-00805f9b34fb", OMProtocol.ONMICRO_DFU_SERVICE,
+          "93adab00-76ce-468d-8bd8-f2420ecc4172"],
       });
       for (let attempt = 0; ; attempt++) {
         try { await this.openConnection(); break; }
@@ -654,6 +655,17 @@ class OMClient {
       await this.pause(250);
     }
   }
+  async ensureTransferCapacity() {
+    if(this.sdkCapabilities&4096) {
+      const seq=this.nextSequence();
+      const reply=await this.request(Uint8Array.of(0x24,0x55,seq),
+        b=>b.length===4 && b[0]===0x5E && b[1]===seq && b[2]===1,"读取协商包长");
+      this.reportedPayload=OMProtocol.integer(reply[3],20,244,"协商包长");
+      this.payload=Math.min(this.reportedPayload,this.transferPayload||244);
+    } else if(!this.reportedPayload) {
+      await this.initialize();
+    }
+  }
   async initialize() {
     await this.waitForDisplay();
     if(this.board?.name===OMProtocol.OTA_MARKER && this.firmwareRevision===null) await OMOTA.readRevision(this);
@@ -665,7 +677,7 @@ class OMClient {
       else await this.write(Uint8Array.of(1));
       const size = Number(OMProtocol.text(await mtu.promise).slice(4));
       if (!Number.isInteger(size) || size < 20 || size > 512) throw Error(OMI18n.t("设备返回的传输大小无效"));
-      this.payload = Math.min(size, this.transferPayload || 180);
+      this.payload = Math.min(size, this.transferPayload || 244);
       this.reportedPayload = size;
       this.log(OMI18n.t("原屏型初始化完成，设备回执 ") + OMProtocol.text(await initialized.promise));
       await this.waitForDisplay(true);
@@ -705,7 +717,7 @@ class OMClient {
     }
     return this.calendarProtocol===2;
   }
-  async internationalCalendar(country, language, photo, slot, external, progress, date = new Date(), fit="contain", style=0) {
+  async internationalCalendar(country, language, photo, slot, external, progress, date = new Date(), fit="contain", style=0, recordSelected=false) {
     style=OMProtocol.calendarStyle(style);
     OMProtocol.integer(country,0,5,OMI18n.t("Country"));
     if (!["en","zh"].includes(language) || typeof photo!=="boolean" || typeof external!=="boolean") throw Error(OMI18n.t("Invalid calendar settings"));
@@ -725,13 +737,13 @@ class OMClient {
       this.requireRefreshStatus();
       if (!await this.readCalendar()) throw Error(OMI18n.t("Calendar configuration requires firmware revision 6 or later. Update firmware and reload this page."));
       await this.waitForDisplay();
-      await this.command(OMProtocol.time(date,0,OMCalendar.zone(code,date)));
+      if(!recordSelected)await this.command(OMProtocol.time(date,0,OMCalendar.zone(code,date)));
       if(this.sdkRevision>=16 && (style<6 || style>=9 && style!==15)){
         const rotation=await this.request(Uint8Array.of(0x24,0x49,0x52),b=>b[0]===0x58,"核对自动换图");
         if(rotation.length!==6 || ![0,3,4,5].includes(rotation[2]))throw Error("自动换图状态无效");
         if(rotation[2])await this.command(Uint8Array.of(0x26,0,photo?1:0));
       }
-      await this.initialize();
+      if(!recordSelected)await this.initialize();
       if(photo){
         OMProtocol.integer(slot,0,44,"Slot");
         const state=await this.storageState(external);
@@ -772,6 +784,8 @@ class OMClient {
       const error = Error(OMI18n.t(external?"外置 Flash 未检测到或布局不兼容，原数据已保留。请核对硬件和图库布局。":"图库未挂载，原有数据已保留。请先备份并核对存储布局；不要直接擦除设备。")); error.code = "DISPLAY_NOT_READY"; throw error;
     }
     const state=OMProtocol.storage(reply, external);
+    if((this.sdkCapabilities&512) && reply[1]===state.count)
+      state.slotValidity=reply.slice(36);
     if(this.sdkCapabilities&512){
       const seq=this.nextSequence(),layout=await this.request(Uint8Array.of(0x24,0x47,Number(external),seq),b=>b[0]===0x5F&&b[1]===seq,"读取照片区和应用区");
       return OMProtocol.storageLayout(layout,state);
@@ -786,6 +800,19 @@ class OMClient {
   storedFormat(row) {
     if (!row.valid || row.width !== 400 || row.height !== 300 || row.size !== 30000 ||
         row.color !== (this.config.model === 5 ? 3 : 2)) throw Error(OMI18n.t("槽位图片格式不符合当前屏型，已停止显示以保留设备数据"));
+  }
+  async applicationRecords(external) {
+    if(!(this.sdkCapabilities&512))return this.gallery(external);
+    return this.operation(async()=>{
+      await this.waitForDisplay();
+      await this.ensureTransferCapacity();
+      const state=await this.storageState(external),slots=[];
+      for(const slot of state.applicationSlots){
+        const empty=state.slotValidity?.[slot]===0;
+        slots.push(empty?{slot,valid:false}:await this.slotMetadata(slot,external));
+      }
+      return {...state,slots};
+    });
   }
   async gallery(external = false) {
     return this.operation(async () => {
@@ -823,28 +850,48 @@ class OMClient {
       return this.config.model===5?{packed:bytes}:{black:bytes.slice(0,15000),red:bytes.slice(15000)};
     });
   }
-  async store(frame, slot, external, progress) {
+  async removeApplicationRecord(slot,external,crc) {
+    return this.operation(async()=>{
+      await this.waitForDisplay();
+      const row=await this.slotMetadata(slot,external);
+      if(!row.valid || !(row.color&128) || row.crc!==crc)return;
+      await this.write(Uint8Array.of(external?0x4F:0x43,slot));
+      if((await this.slotMetadata(slot,external)).valid)
+        throw Error("旧应用记录未确认清理");
+    });
+  }
+  async store(frame, slot, external, progress, storage=null) {
     const school=frame?.school||frame?.reminder||frame?.region;
     if(frame?.region && !OMRegional.supported(this))throw Error("地区月历需要 SDK 32");
     const outline=frame?.reminder && school instanceof Uint8Array && String.fromCharCode(...school.subarray(0,7))==="ELREM02";
     if(school && (!(school instanceof Uint8Array) || school.length!==30000 || (frame.region?!OMRegional.supported(this):frame.reminder?!(this.sdkRevision>=(outline?18:17) && (this.sdkCapabilities&(outline?256:128))):!(this.sdkRevision>=15 && (this.sdkCapabilities&32)))))throw Error(OMI18n.t("原生记录格式或固件能力不匹配"));
     const bytes = school?school.slice():OMProtocol.imageBytes(frame, this.config?.model), crc = OMProtocol.crc16(bytes);
+    const used=school && (this.sdkCapabilities&4096)?new DataView(bytes.buffer).getUint16(8,true):bytes.length;
+    const length=used>=24 && used<bytes.length && !bytes.subarray(used).some(Boolean)?used:bytes.length;
     OMProtocol.integer(slot, 0, 44, OMI18n.t("槽位"));
     return this.operation(async () => {
-      await this.initialize();
-      const state = await this.storageState(external);
+      if(school) {
+        await this.waitForDisplay();
+        if(!storage || !this.reportedPayload)await this.ensureTransferCapacity();
+      } else await this.initialize();
+      const state = school && storage?.external===external?storage:await this.storageState(external);
       if (slot >= state.count || state.type !== (this.config.model === 5 ? 3 : 2)) throw Error(OMI18n.t("槽位或色彩格式不符"));
       if(!state.availableSlots.includes(slot))throw Error("该卡槽属于受保护分区，未写入数据");
       const previous = await this.slotMetadata(slot, external);
       if (previous.valid) throw Error(OMI18n.t("此槽位已有图片。先备份所需内容并手动删除，再保存新图"));
-      const start = new Uint8Array(7), view = new DataView(start.buffer);
+      const start = new Uint8Array(length<bytes.length?9:7), view = new DataView(start.buffer);
       start[0] = external ? 0x4C : 0x40; start[1] = slot;
       view.setUint16(2, 400, true); view.setUint16(4, 300, true); start[6] = this.config.model === 5 ? 3 : 2;
       if(school)start[6]|=128;
+      if(start.length===9)view.setUint16(7,length,true);
       await this.write(start);
-      for (let off = 0; off < bytes.length; off += this.payload - 1) {
-        await this.write(Uint8Array.of(external ? 0x4D : 0x41, ...bytes.subarray(off, off + this.payload - 1)));
-        progress(Math.min(99, Math.floor((off + this.payload - 1) / 300)), OMI18n.t("保存图片至空槽 ") + slot);
+      const began=Date.now();
+      for (let off = 0; off < length; off += this.payload - 1) {
+        const end=Math.min(length,off+this.payload-1);
+        await this.write(Uint8Array.of(external ? 0x4D : 0x41, ...bytes.subarray(off,end)));
+        const elapsed=(Date.now()-began)/1000,rate=end/elapsed;
+        const speed=elapsed>=1?" · "+(rate/1024).toFixed(2)+" KiB/s · ETA "+Math.ceil((length-end)/rate)+" s":"";
+        progress(Math.min(99,Math.floor(end*100/length)),(school?"写入应用记录 ":OMI18n.t("写入图片暂存 "))+end+"/"+length+" B"+speed);
       }
       await this.write(Uint8Array.of(external ? 0x4E : 0x42));
       const row = await this.slotMetadata(slot, external);
@@ -1728,7 +1775,9 @@ const OMSdkOTA=(()=>{
         if(client.deviceInfoSupported){
           const info=await client.readDeviceInfo();requireVoltage(info?.millivolts,client.sdkRevision);
         }
-        await client.waitForDisplay();await client.initialize();
+        await client.waitForDisplay();
+        if(client.ensureTransferCapacity)await client.ensureTransferCapacity();
+        else await client.initialize();
         if(client.payload<66 || client.reportedPayload<28)throw failure("本连接传输容量不足，请使用支持 MTU 协商的浏览器重新连接。");
         const before=await request(client,0x60,[],true);
         requireVoltage(before.millivolts,before.revision);
@@ -1737,12 +1786,15 @@ const OMSdkOTA=(()=>{
         phase='准备暂存区';await request(client,0x61,pkg.header);await wait(client,3,progress);
         phase='传输固件';
         let crc=0xFFFFFFFF;
+        const began=Date.now();
         for(let off=0;off<pkg.image.length;){
           const data=pkg.image.subarray(off,off+client.payload-6),offset=new Uint8Array(4);
           new DataView(offset.buffer).setUint32(0,off,true);
           const state=await request(client,0x62,[...offset,...data]);crc=crcUpdate(crc,data);off+=data.length;
           if(state.state!==3 || state.received!==off || state.crc!==((crc^0xFFFFFFFF)>>>0))throw failure("设备接收位置或 CRC 未确认，已停止，不会自动重发。");
-          progress?.(Math.floor(off/pkg.size*96)+2,OMI18n.t("正在传输 SDK 固件，图库保持保留…"));
+          const elapsed=(Date.now()-began)/1000,rate=off/elapsed;
+          const speed=elapsed>=1?" · "+(rate/1024).toFixed(2)+" KiB/s · ETA "+Math.ceil((pkg.size-off)/rate)+" s":"";
+          progress?.(Math.floor(off/pkg.size*96)+2,OMI18n.t("正在传输 SDK 固件，图库保持原样")+speed);
         }
         phase='完整镜像读回校验';await request(client,0x63);await wait(client,5,progress);
         phase='提交升级';
@@ -1795,7 +1847,7 @@ const OMSdkOTA=(()=>{
           progress?.(99,"正在逐页初始化迁移后的升级区；请保持供电");await client.pause(20);
         }
         if(reply[6]!==1)throw failure("迁移初始化未在限定步骤内完成，已停止。");
-        client.reportedPayload=reply[7];client.payload=Math.min(reply[7],client.transferPayload||180);
+        client.reportedPayload=reply[7];client.payload=Math.min(reply[7],client.transferPayload||244);
         const gallery=await client.storageState(false);
         if(gallery.photoCount!==10 || !gallery.applicationSlots?.length)throw failure("迁移后的照片区或应用区未确认，已停止。");
         for(const slot of gallery.availableSlots){const row=await client.slotMetadata(slot,false);if(row.valid)throw failure("迁移图库不是已确认的空目录，已停止以保留数据。");}
@@ -1810,6 +1862,182 @@ const OMSdkOTA=(()=>{
   }
   async function abort(client){return client.operation(async()=>{const state=await request(client,0x65);if(state.state!==0)throw failure("升级已经提交，不能取消。请等待重启并核对设备。");return state;});}
   return {parse,crc32,supported,minimumMillivolts,request,transfer,confirmBoot,confirmRestoredAddress,abort,inspect,describe};
+})();
+
+;
+"use strict";
+
+const SecureUpdate = (() => {
+  const SERVICE = "93adab00-76ce-468d-8bd8-f2420ecc4172";
+  const licenseStatus = "93adab01-76ce-468d-8bd8-f2420ecc4172";
+  const powerId = "93adab04-76ce-468d-8bd8-f2420ecc4172";
+  const characteristicId = "93adab05-76ce-468d-8bd8-f2420ecc4172";
+  const publisher = "BBY3sGp55LxXQ9qphoac7AJvMS+1stVEm507LZ5TzsKP8yu+EFYiJ36yxj7pogHVgMYBWtuvNVMdnz9iKujRzLk=";
+  const families = {2:"30c0ef3ebbcd0b1395a0c7ddd56a1295ef5793e3f3b4ca867da7fd45888c5648",5:"d0982ce1439191f7020909d275ca0603c32117e46bce335ecb72caf0ca27607b"};
+  const errors = ["", "电压不足，请稳定供电后重新升级。", "设备拒绝了此升级包的签名、屏型或版本。", "升级页校验或写入失败。", "运行镜像校验失败。", "升级记录写入失败。"];
+  const hex = bytes => Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
+  const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
+  const supported = client => OMProtocol.sdkBoard(client.board) && !!(client.sdkCapabilities & 0x8000);
+  const format = buffer => new TextDecoder().decode(new Uint8Array(buffer,0,Math.min(8,buffer.byteLength)))==="E42OTA04";
+
+  async function parse(buffer) {
+    const bytes=new Uint8Array(buffer), view=new DataView(buffer);
+    if(bytes.length<148 || !format(buffer))
+      throw Error("请选择适用于此屏的加密 .e42ota 升级包。");
+    const model=view.getUint32(8,true), version=view.getUint32(12,true), count=view.getUint32(16,true);
+    if(!families[model] || version<3401 || count<1 || count>60 || bytes.length!==148+4112*count ||
+        hex(bytes.subarray(52,84))!==families[model]) throw Error("升级包长度、屏型或授权系列有误。");
+    const key=await crypto.subtle.importKey("raw",Uint8Array.from(atob(publisher),c=>c.charCodeAt(0)),{name:"ECDSA",namedCurve:"P-256"},false,["verify"]);
+    if(!await crypto.subtle.verify({name:"ECDSA",hash:"SHA-256"},key,bytes.subarray(84,148),bytes.subarray(0,84)))
+      throw Error("升级包签名校验失败。");
+    return {secure:true,bytes,model,version,digest:hex(bytes.subarray(20,28))};
+  }
+  async function status(ch) {
+    const v=await ch.readValue();
+    if(v.byteLength!==20 || v.getUint8(0)!==4) throw Error("本屏未提供 V4 无线升级接口。");
+    const error=v.getUint8(3);
+    if(error)throw Object.assign(Error(errors[error] || "设备停止了此次升级。"),{deviceReported:true});
+    return {mode:v.getUint8(1),model:v.getUint8(2),offset:v.getUint32(4,true),version:v.getUint32(8,true),digest:hex(new Uint8Array(v.buffer,v.byteOffset+12,8))};
+  }
+  async function channel(device) {
+    const server=await device.gatt.connect(), svc=await service(server);
+    return svc.getCharacteristic(characteristicId);
+  }
+  async function service(server) {
+    try { return await server.getPrimaryService(SERVICE); }
+    catch (error) {
+      if(error.name!=="SecurityError")throw error;
+      throw Error("请断开后点「连接屏幕」，在蓝牙选择器中重新选择同一块屏，以授权 OTA 服务。");
+    }
+  }
+  async function active(svc) {
+    const ch=await svc.getCharacteristic(licenseStatus), value=await ch.readValue();
+    if(value.byteLength!==2 || value.getUint8(0)!==1 || value.getUint8(1)!==1)
+      throw Error("屏幕未确认激活状态。");
+  }
+  async function inspect(client) {
+    const svc=await service(client.device.gatt);
+    await active(svc);
+    return status(await svc.getCharacteristic(characteristicId));
+  }
+  async function writeForReboot(device,ch,command) {
+    try {await ch.writeValueWithResponse(command);}
+    catch(error) {
+      // The browser can reject the write before it delivers the disconnect
+      // event. The receiver resets 1.5 seconds after accepting the commit.
+      for(let i=0;i<15 && device.gatt.connected;i++)await sleep(200);
+      if(device.gatt.connected){await status(ch);throw error;}
+    }
+  }
+  async function afterReboot(device,mode,model) {
+    const end=Date.now()+120000;
+    // Wait for the device's own reset. Disconnecting too early can reconnect
+    // to the still-running sender and leave its old services cached.
+    while(device.gatt.connected && Date.now()<end)await sleep(150);
+    while(Date.now()<end) {
+      await sleep(700);
+      try {
+        const ch=await channel(device), state=await status(ch);
+        if(state.mode===mode && state.model===model)return {ch,state};
+      } catch(error){if(error.deviceReported)throw error;}
+      device.gatt.disconnect();
+    }
+    throw Error("等待同一块屏幕重启超时。请重新连接后核对版本。");
+  }
+  async function transfer(client,pkg,progress) {
+    if(!pkg?.secure || pkg.model!==client.config?.model || !supported(client))throw Error("升级包与已连接的加密屏不匹配。");
+    const device=client.device, svc=await service(device.gatt);
+    await active(svc);
+    const power=await (await svc.getCharacteristic(powerId)).readValue();
+    const mv=power.byteLength>=4?power.getUint16(0,true):0;
+    if(!mv)throw Error("未取得有效的板载电压，请重新读取后升级。");
+    const minimum=Math.max(pkg.model===5?2900:2800,power.getUint16(2,true));
+    if(mv<minimum)throw Error("电压不足，实测 "+(mv/1000).toFixed(3)+" V，升级需要 "+(minimum/1000).toFixed(2)+" V。");
+    const app=await svc.getCharacteristic(characteristicId), before=await status(app);
+    if(before.mode!==0 || before.model!==pkg.model || before.version>pkg.version)throw Error("本屏无法安装所选版本。");
+    if(before.version===pkg.version && before.digest===pkg.digest){
+      progress(100,"已核对，本屏已经运行所选固件。");
+      return "installed";
+    }
+    let ch,committed=false;
+    try {
+      progress(0,"正在进入无线升级模式…");
+      await writeForReboot(device,app,new TextEncoder().encode("E42RX004"));
+      ({ch}=await afterReboot(device,1,pkg.model));
+      // Receiver mode negotiates its own MTU after reboot. Its characteristic
+      // supports a 244-byte write, including the 5-byte command/offset header.
+      const sizes=[239,175,123,91,59,27,15];
+      let sizeIndex=0, retried=false, probeAt=Infinity;
+      let offset=0, shown=-1, displayedSize=0, lastUpdate=0;
+      const started=Date.now();
+      while(offset<pkg.bytes.length) {
+        const count=Math.min(sizes[sizeIndex],pkg.bytes.length-offset), packet=new Uint8Array(5+count);
+        packet[0]=0xa1;new DataView(packet.buffer).setUint32(1,offset,true);packet.set(pkg.bytes.subarray(offset,offset+count),5);
+        try { await ch.writeValueWithResponse(packet); }
+        catch(error) {
+          let ack;
+          if(!device.gatt.connected){
+            progress(Math.max(0,shown),"蓝牙已断开，正在重连本屏并核对已接收位置…");
+            ({ch,state:ack}=await afterReboot(device,1,pkg.model));
+          }else ack=await status(ch);
+          if(ack.mode!==1 || ack.model!==pkg.model)throw Error("屏幕已退出升级模式，请重新开始。");
+          if(ack.offset===offset){
+            if(!retried){retried=true;continue;}
+            // A size change only helps if it makes the next write smaller.
+            const smaller=sizes.findIndex(n=>n<count);
+            if(smaller<0)throw error;
+            sizeIndex=smaller;
+            probeAt=offset+8192;
+            retried=false;
+            continue;
+          }
+          if(ack.offset!==offset+count)throw Error("屏幕接收位置与发送记录不一致，已停止传输。");
+        }
+        retried=false;
+        offset+=count;
+        const percent=Math.floor(offset*97/pkg.bytes.length);
+        const now=Date.now();
+        if(percent!==shown || count!==displayedSize || now-lastUpdate>=1500){
+          let label="正在传输加密固件 "+percent+"% · "+count+" B/包";
+          if(now-started>=1000){
+            const rate=offset*1000/(now-started);
+            const seconds=Math.ceil((pkg.bytes.length-offset)/rate);
+            label+=" · 平均 "+(rate/1024).toFixed(2)+" KiB/s · 传输剩余约 "+Math.floor(seconds/60)+"分"+seconds%60+"秒";
+          }
+          progress(percent,label);
+          if(count!==displayedSize && offset<pkg.bytes.length)client.log?.("OTA 已确认 "+count+" B/包");
+          shown=percent;displayedSize=count;lastUpdate=now;
+        }
+        if(sizeIndex>0 && offset>=probeAt){
+          sizeIndex--;
+          probeAt=offset+2048;
+        }
+      }
+      const elapsed=Math.max(1,Date.now()-started);
+      client.log?.("OTA 已发送 "+offset+" 字节，传输用时 "+(elapsed/1000).toFixed(1)+" 秒，平均 "+(offset*1000/1024/elapsed).toFixed(2)+" KiB/s");
+      let received;
+      try {received=await status(ch);}
+      catch(error) {
+        if(device.gatt.connected || error.deviceReported)throw error;
+        ({ch,state:received}=await afterReboot(device,1,pkg.model));
+      }
+      if(received.offset!==pkg.bytes.length)throw Error("屏幕接收长度有误。");
+      progress(98,"正在校验并重启…");
+      await writeForReboot(device,ch,Uint8Array.of(0xa2));
+      committed=true;
+      const {state}=await afterReboot(device,0,pkg.model);
+      if(state.version!==pkg.version || state.digest!==pkg.digest)throw Error("屏幕已恢复运行，但读回的镜像与升级包不符。");
+      await active(await service(device.gatt));
+      progress(100,"升级完成，已核对版本、镜像和激活状态。");
+    } catch(error) {
+      if(ch && !committed && device.gatt.connected) {
+        try {await status(ch);} catch(reason){error=reason;}
+        try {await ch.writeValueWithResponse(Uint8Array.of(0xaf));} catch {}
+      }
+      throw error;
+    } finally {device.gatt.disconnect();}
+  }
+  return {SERVICE,supported,format,parse,transfer,inspect};
 })();
 
 ;
@@ -2758,11 +2986,11 @@ const OMSchool = (() => {
     return {...proof,rows:proof.displayRows,visible,notice,used:new DataView((await pack(options)).buffer).getUint16(8,true)};
   }
   function supported(client){return client.sdkRevision>=16 && !!(client.sdkCapabilities&32);}
-  async function state(client,reference=null){
+  async function state(client,reference=null,digest=true){
     if(!supported(client) && !(client.sdkRevision>=17 && (client.sdkCapabilities&128)))throw Error("原生应用记录需要 SDK 16/17；旧固件可发送当前画面。");
     if(reference && (client.sdkRevision<17 || ![0,1].includes(reference.source) || !Number.isInteger(reference.slot) || reference.slot<0 || reference.slot>44))throw Error("应用记录查询参数无效");
-    const seq=client.nextSequence(),r=await client.request(reference?Uint8Array.of(0x24,0x50,reference.source,reference.slot,seq):client.sdkRevision>=17?Uint8Array.of(0x24,0x50,seq,1):Uint8Array.of(0x24,0x50,seq),b=>b[0]===0x5C&&b[1]===seq,"核对设备应用记录");
-    if(r.length!==(client.sdkRevision>=17?15:11) || ![0,2,...(client.sdkRevision>=17?[3]:[]),...(client.sdkRevision>=18?[4]:[]),...(client.sdkRevision>=32 && (client.sdkCapabilities&2048)?[5]:[])].includes(r[2]) || r[4]>1 || r[5]>15 && r[2]!==0)throw Error("设备应用记录读回无效");
+    const seq=client.nextSequence(),r=await client.request(reference?Uint8Array.of(0x24,0x50,reference.source,reference.slot,seq):client.sdkRevision>=17 && digest?Uint8Array.of(0x24,0x50,seq,1):Uint8Array.of(0x24,0x50,seq),b=>b[0]===0x5C&&b[1]===seq,"核对设备应用记录");
+    if(r.length!==((reference || client.sdkRevision>=17 && digest)?15:11) || ![0,2,...(client.sdkRevision>=17?[3]:[]),...(client.sdkRevision>=18?[4]:[]),...(client.sdkRevision>=32 && (client.sdkCapabilities&2048)?[5]:[])].includes(r[2]) || r[4]>1 || r[5]>15 && r[2]!==0)throw Error("设备应用记录读回无效");
     if(reference && (r[3]!==reference.slot || r[4]!==reference.source))throw Error("应用记录查询位置读回不符");
     return {format:r[2],slot:r[3],source:r[4],page:r[5],flags:r[6],mode:r[7],crc:r[8]|r[9]<<8,valid:!!r[10],dataCrc:r.length===15?new DataView(r.buffer,r.byteOffset,r.byteLength).getUint32(11,true):null};
   }
@@ -2771,10 +2999,15 @@ const OMSchool = (() => {
     const oldCountry=client.config.layout,country=options.country??oldCountry,region=OMCalendar.byId(country)?.code||"CN";
     const prepared=record?record.bytes:await pack(options);if(!record)await frame({...options,date:OMCalendar.localDate(region,options.date)},prepared);
     const format=record?record.format:2,dataCrc=OMArchive.crc32(prepared);
+    const reminder=format===4;
+    const report=reminder?((start,span)=>(value,label)=>progress(start+Math.floor(value*span/100),label)):()=>progress;
+    if(reminder)progress(3,"正在检查提醒记录与存储");
     const old=await client.operation(()=>state(client)),identity=client.device?.id;
     const rotation=await OMRotation.read(client);
     const reuse=old.format===format && old.valid && old.source===Number(external) && (!(client.sdkCapabilities&512)||old.slot>=10) && old.crc===OMProtocol.crc16(prepared) && (old.dataCrc===null || old.dataCrc===dataCrc);
-    const gallery=reuse?null:await client.gallery(external);let cached=null;
+    const gallery=reuse?null:format===4 && client.applicationRecords
+      ?await client.applicationRecords(external):await client.gallery(external);
+    let cached=null;
     const allowed=reuse?null:gallery.applicationSlots??gallery.availableSlots;
     if(!reuse && client.sdkRevision>=17)for(const row of gallery.slots.filter(row=>allowed.includes(row.slot) && row.valid && (row.color&128) && row.crc===OMProtocol.crc16(prepared))){
       const checked=await client.operation(()=>state(client,{source:Number(external),slot:row.slot}));
@@ -2782,16 +3015,20 @@ const OMSchool = (() => {
     }
     const slot=reuse?old.slot:cached?cached.slot:gallery.slots.find(row=>allowed.includes(row.slot)&&!row.valid)?.slot;
     if(slot===undefined)throw Error("所选应用区没有空槽。请先备份并手动清理一个应用位置；旧方案和用户图片未覆盖。");
-    const saved=reuse?{crc:old.crc}:cached?{crc:cached.crc}:await client.store(format===5?{region:prepared}:record?{reminder:prepared}:{school:prepared},slot,external,progress);
+    if(reminder && (reuse || cached))progress(72,"提醒记录已存在，直接使用设备缓存");
+    const saved=reuse?{crc:old.crc}:cached?{crc:cached.crc}:await client.store(
+      format===5?{region:prepared}:record?{reminder:prepared}:{school:prepared},
+      slot,external,report(10,65),reminder?gallery:null);
+    if(reminder)progress(75,"已确认提醒记录，正在启用");
     if(client.device?.id!==identity)throw Error("连接设备已改变，新方案未启用");
     const style=record?(record.style??8):options.view==="week"?7:6,flags=2|(style<<3),page=record?0:Math.min(15,Math.max(0,options.page||0));
     try {
       await client.operation(async()=>{
         client.requireRefreshStatus();await client.waitForDisplay();await client.command(OMProtocol.time(options.date,0,OMCalendar.zone(OMCalendar.byId(country)?.code||"CN",options.date)));
         await client.write(Uint8Array.of(0x57,slot,Number(external),page));
-        const selected=await state(client);if(selected.format!==format || selected.slot!==slot || selected.source!==Number(external) || selected.page!==page || selected.crc!==saved.crc || selected.dataCrc!==null && selected.dataCrc!==dataCrc)throw Error("应用记录选择或完整内容校验不符");
+        const selected=await state(client,null,!reminder);if(selected.format!==format || selected.slot!==slot || selected.source!==Number(external) || selected.page!==page || selected.crc!==saved.crc || selected.dataCrc!==null && selected.dataCrc!==dataCrc)throw Error("应用记录选择或完整内容校验不符");
       });
-      await client.internationalCalendar(country,"zh",false,255,false,progress,options.date,"prepared",style);
+      await client.internationalCalendar(country,"zh",false,255,false,report(75,24),options.date,"prepared",style,reminder && client.sdkRevision>=39);
       const active=await client.operation(()=>state(client));if(active.format!==format || active.flags!==flags || active.mode!==1 || active.slot!==slot || active.source!==Number(external) || active.crc!==saved.crc || active.dataCrc!==null && active.dataCrc!==dataCrc)throw Error("应用记录启用读回不符");
     } catch(error) {
       let restored=false;
@@ -2809,8 +3046,12 @@ const OMSchool = (() => {
       error.message+=(restored?"；已恢复原显示设置":"；旧记录保留，恢复原显示未确认，请重新连接后核对")+"。新记录槽 "+slot;throw error;
     }
     if((format===5?old.format===5:[2,3,4].includes(old.format)) && old.valid && (old.slot!==slot || old.source!==Number(external))){
-      try{await client.slotAction("delete",old.slot,!!old.source,progress);}catch(error){client.log("新方案已启用，旧记录未清理："+error.message);}
+      try {
+        if(reminder && client.removeApplicationRecord)await client.removeApplicationRecord(old.slot,!!old.source,old.crc);
+        else await client.slotAction("delete",old.slot,!!old.source,progress);
+      } catch(error){client.log("新方案已启用，旧记录未清理："+error.message);}
     }
+    if(reminder)progress(100,"提醒已刷新并读回确认");
     return {slot,source:Number(external),crc:saved.crc,page};
   }
   return {pack,frame,render,supported,state,apply,engine};
@@ -2885,6 +3126,21 @@ const OMReminder = (() => {
     }
     return encoder.encode(value.slice(0,best)).length;
   }
+  function titleLatin(glyph,source,target){
+    const row=y=>glyph.bits.subarray(y*glyph.pitch,(y+1)*glyph.pitch);
+    let first=0,last=glyph.h;
+    while(first<last && !row(first).some(Boolean))first++;
+    while(last>first && !row(last-1).some(Boolean))last--;
+    if(first===last)return glyph;
+    // Fit the Latin capital line box to 16 px Han ink while keeping descenders
+    // and punctuation in their proportional positions.
+    const scale=target.height/source.height;
+    const map=y=>target.top+Math.round((y-source.top)*scale);
+    const y=map(glyph.y+first), h=Math.max(1,map(glyph.y+last)-y);
+    const bits=new Uint8Array(h*glyph.pitch);
+    for(let i=0;i<h;i++)bits.set(row(first+Math.min(last-first-1,Math.floor((i+0.5)*(last-first)/h))),i*glyph.pitch);
+    return {...glyph,y,h,bits};
+  }
   async function pack(options){
     const data=entries(options),device=CourseTable.deviceInfo(options).deviceName||"设备未连接";
     const key=JSON.stringify([data.rows,data.heading,device]);if(cache?.key===key)return cache.bytes.slice();
@@ -2899,7 +3155,9 @@ const OMReminder = (() => {
       const han=face?hanMain:hanSmall, latin=face?latinMain:latinSmall;
       for(const code of [...chars].map(char=>char.codePointAt(0)).sort((a,b)=>a-b)){
         const strike=latin.has(code)?latin:han;
-        const g=OMCalendarFont.nativeGlyph(strike,code,face,baselines[face]);
+        let g=OMCalendarFont.nativeGlyph(strike,code,face,baselines[face]);
+        if(face===2 && strike===latin)
+          g=titleLatin(g,{top:baselines[face]-15,height:15},{top:baselines[face]-14,height:16});
         glyphs.push(g);
         advances[face].set(String.fromCodePoint(code),g.advance/64);
       }
@@ -3364,12 +3622,12 @@ const OMScreen = (() => {
       else if(["calendar","photo","reminder"].includes(type)){$("screen-update").value="auto";$("calendar-date").value="";}
       persist();
     }
-    if(tab==="course"&&!$("course-frame").getAttribute("src"))$("course-frame").src="timetable.html?embedded=1&v=0.8.36";
+    if(tab==="course"&&!$("course-frame").getAttribute("src"))$("course-frame").src="timetable.html?embedded=1&v=0.8.40";
     status();
   }
   function openCourse(day){
     pendingDay=integer(day,0,6)?day:null;
-    const frame=$("course-frame");if(!frame.getAttribute("src"))frame.src="timetable.html?embedded=1&v=0.8.36";
+    const frame=$("course-frame");if(!frame.getAttribute("src"))frame.src="timetable.html?embedded=1&v=0.8.40";
     sendSelection();
     frame.scrollIntoView?.({behavior:"smooth",block:"start"});
   }
@@ -3405,7 +3663,7 @@ const OMScreen = (() => {
       return year;
     }
     const next=parse(input,capture());exportPlan("elink42-screen-plan-before-import.json");hooks.save(next);tableDirty=false;restore();
-    $("course-frame").removeAttribute("src");if(["day","week"].includes(current().content)){$("course-frame").src="timetable.html?embedded=1&v=0.8.36";pendingDay=null;}
+    $("course-frame").removeAttribute("src");if(["day","week"].includes(current().content)){$("course-frame").src="timetable.html?embedded=1&v=0.8.40";pendingDay=null;}
     $("plan-state").textContent="方案已导入到网页；原方案已导出备份。确认预览后再应用到设备。";
   }
   function confirmed(runtime,name,appliedSignature){
@@ -3552,18 +3810,23 @@ const OMScreen = (() => {
       if(english)english.disabled=client.ready && !(client.sdkRevision>=6);
     }
     if($("sdk-ota-panel")){
+      const secure=typeof SecureUpdate!=="undefined" && SecureUpdate.supported(client);
       const sdkSupported=typeof OMSdkOTA!=="undefined" && OMSdkOTA.supported(client);
-      const ready=client.ready && sdkSupported && !client.busy && !uiBusy && !schedulerRunning;
+      const ready=client.ready && (secure || sdkSupported) && !client.busy && !uiBusy && !schedulerRunning;
       const revision=Number($("sdk-ota-panel").dataset.revision);
       const model=client.ready && client.config?.model;
       const panel=model===2?"SSD1619":model===5?"JD79668":"";
       $("sdk-ota-panel").hidden=!sdkView;$("legacy-ota-content").hidden=sdkView;
       $("sdk-ota-bundled").disabled=!ready || !panel || !Number.isInteger(client.sdkRevision) || client.sdkRevision>revision;
-      const label=client.ready && client.sdkRevision>revision?"设备版本高于内置包":client.ready && client.sdkRevision===revision?"重新刷入内置":"刷入内置";
-      $("sdk-ota-bundled").textContent=OMI18n.t(label)+" SDK "+revision+(panel?" · "+panel:"");
+      const label=client.ready && client.sdkRevision>revision?"设备版本高于内置包":!secure && client.ready && client.sdkRevision===revision?"重新刷入内置":"刷入内置";
+      const firmwareLabel=secure?"安全 OTA "+$("sdk-ota-panel").dataset.secureRevision:"SDK "+revision;
+      $("sdk-ota-bundled").textContent=OMI18n.t(label)+" "+firmwareLabel+(panel?" · "+panel:"");
       $("sdk-ota-power-hint").textContent=client.ready && sdkSupported?`当前 SDK ${client.sdkRevision} 的 OTA 门限为 ${(OMSdkOTA.minimumMillivolts(client.sdkRevision)/1000).toFixed(2)} V。SDK19起支持2.80 V；SDK2–18的本次升级仍需达到旧固件的2.90 V。`:"SDK19起 OTA 门限为2.80 V；SDK2–18仍为2.90 V。门限由当前设备固件决定，升级后会核对版本和运行镜像。";
-      $("sdk-ota-start").disabled=!ready || !sdkPackage || !$("sdk-ota-consent").checked;
-      $("sdk-ota-abort").disabled=!ready;
+      if(client.ready && secure)$("sdk-ota-power-hint").textContent=
+        `可使用内置签名升级包或选择同屏型文件。最低电压为 ${model===5?"2.90":"2.80"} V，重启后会核对镜像和激活状态。`;
+      $("sdk-ota-start").disabled=!ready || !sdkPackage || sdkPackage.model!==model ||
+        !!sdkPackage.secure!==secure || !$("sdk-ota-consent").checked;
+      $("sdk-ota-abort").disabled=!ready || secure;
       $("sdk-ota-inspect").disabled=!ready;
       $("sdk-ota-file").disabled=$("sdk-ota-consent").disabled=uiBusy || client.busy || schedulerRunning;
     }
@@ -3863,7 +4126,7 @@ const OMScreen = (() => {
     }
     if(!$("content-editor").parentElement)return;
     const main=document.querySelector("main"),oldAside=main.querySelector("aside"),header=document.querySelector("header"),rail=document.createElement("aside");
-    rail.className="navigation-rail";rail.append(document.querySelector(".primary-nav"),document.querySelector(".site-links"));main.prepend(rail);
+    rail.className="navigation-rail";rail.append(document.querySelector(".primary-nav"));main.prepend(rail);
     const settings=$("settings-editor"),device=$("device-panel");
     settings.prepend($("compatibility"),$("device-details"),oldAside.querySelector(".device-extras"));header.insertBefore(device,header.querySelector(".header-tools"));oldAside.remove();
     const backup=document.createElement("details"),summary=document.createElement("summary");summary.dataset.i18n="导入 / 导出方案";summary.textContent=OMI18n.t(summary.dataset.i18n);backup.className="plan-backup";backup.append(summary,document.querySelector(".plan-actions"));$("screen-workbench").append(backup);
@@ -3936,7 +4199,7 @@ const OMScreen = (() => {
       if (saved) saved.name = name;
       else data.devices.push({id: client.device.id, name});
     });
-    $("saved-device").value = client.device.id; await preview();
+    $("saved-device").value = client.device.id;
     if (OMProtocol.sdkBoard(client.board)) {
       if(client.deviceInfoSupported && !client.deviceInfo)await client.operation(()=>client.readDeviceInfo());
       await client.operation(()=>client.readRuntime());
@@ -3975,20 +4238,30 @@ const OMScreen = (() => {
       sdkPackage=null;const file=$("sdk-ota-file").files[0];
       $("sdk-ota-consent").checked=false;update();
       if(!file)return;
-      sdkPackage=await OMSdkOTA.parse(await file.arrayBuffer());
-      $("sdk-ota-state").textContent=file.name+" · SDK "+sdkPackage.revision+" · "+(sdkPackage.model===2?"SSD1619":"JD79668")+" · "+sdkPackage.size+" B";
+      const data=await file.arrayBuffer();
+      const pkg=typeof SecureUpdate!=="undefined" && SecureUpdate.format(data)?
+        await SecureUpdate.parse(data):await OMSdkOTA.parse(data);
+      if($("sdk-ota-file").files[0]!==file)return;
+      sdkPackage=pkg;
+      const label=pkg.secure?"加密 OTA "+pkg.version:"SDK "+pkg.revision;
+      $("sdk-ota-state").textContent=file.name+" · "+label+" · "+(pkg.model===2?"SSD1619":"JD79668")+" · "+(pkg.size??pkg.bytes.length)+" B";
+      update();
     },""));
     $("sdk-ota-consent").addEventListener("change",update);
     async function flashSdk(bundled){
       const device=client.device, model=client.config?.model;
-      if(uiBusy || client.busy || schedulerRunning || !client.ready || !OMSdkOTA.supported(client))return;
+      const secure=typeof SecureUpdate!=="undefined" && SecureUpdate.supported(client);
+      if(uiBusy || client.busy || schedulerRunning || !client.ready ||
+          !(secure || OMSdkOTA.supported(client)))return;
       if(!bundled && (!sdkPackage || !$("sdk-ota-consent").checked))throw Error(OMI18n.t("请先选择 SDK 升级包并确认供电稳定。"));
       uiBusy=true;update();
       try{
         let pkg=sdkPackage;
         if(bundled){
           const button=$("sdk-ota-bundled"), revision=Number($("sdk-ota-panel").dataset.revision);
-          const url=button.getAttribute("data-src-"+model), integrity=button.getAttribute("data-integrity-"+model);
+          const kind=secure?"secure-":"";
+          const url=button.getAttribute("data-"+kind+"src-"+model);
+          const integrity=button.getAttribute("data-"+kind+"integrity-"+model);
           if(!url || !integrity || !Number.isInteger(client.sdkRevision) || client.sdkRevision>revision)throw Error(OMI18n.t("升级包与当前 SDK 版本或屏型不匹配，没有开始写入。"));
           $("sdk-ota-state").textContent=OMI18n.t("正在载入内置升级包，请稍候…");
           let data;
@@ -3997,10 +4270,24 @@ const OMScreen = (() => {
             if(!response.ok)throw Error(String(response.status));
             data=await response.arrayBuffer();
           }catch{throw Error(OMI18n.t("无法读取或校验内置 SDK 包，请刷新页面后重试。"));}
-          pkg=await OMSdkOTA.parse(data);
-          if(pkg.model!==model || pkg.revision!==revision)throw Error(OMI18n.t("升级包与当前 SDK 版本或屏型不匹配，没有开始写入。"));
+          pkg=secure?await SecureUpdate.parse(data):await OMSdkOTA.parse(data);
+          const correctRevision=secure?pkg.version===Number($("sdk-ota-panel").dataset.secureRevision):pkg.revision===revision;
+          if(pkg.model!==model || !correctRevision)throw Error(OMI18n.t("升级包与当前 SDK 版本或屏型不匹配，没有开始写入。"));
         }
         if(!client.ready || client.device!==device || client.config?.model!==model)throw Error(OMI18n.t("升级期间目标设备发生变化，已停止"));
+        if(pkg.model!==model || !!pkg.secure!==secure)throw Error("升级包与当前设备的类型或屏型不匹配。");
+        if(secure){
+          OMScreen.saveBeforeOTA();
+          const notify=(percent,message)=>{$("sdk-ota-state").textContent=message;progress(percent,message);};
+          const result=await SecureUpdate.transfer(client,pkg,notify);
+          $("sdk-ota-consent").checked=false;
+          if(result!=="installed"){
+            client.disconnect();
+            try { await connected(device); }
+            catch(error) { log(error.message); $("sdk-ota-state").textContent+=" 请重新连接屏幕。"; }
+          }
+          return;
+        }
         $("sdk-ota-state").textContent="SDK "+pkg.revision+" · "+(model===2?"SSD1619":"JD79668");
         OMScreen.saveBeforeOTA();log('屏幕方案已保存到本机，开始升级。需要文件备份可使用“导出方案”。');
         const receipt=await OMSdkOTA.transfer(client,pkg,progress);
@@ -4012,7 +4299,12 @@ const OMScreen = (() => {
     }
     bind("sdk-ota-bundled",()=>flashSdk(true),"");
     bind("sdk-ota-start",()=>flashSdk(false),"");
-    bind("sdk-ota-inspect",async()=>{const state=await OMSdkOTA.inspect(client),text=OMSdkOTA.describe(state);$("sdk-ota-state").textContent=text;log(text);},"");
+    bind("sdk-ota-inspect",async()=>{
+      const secure=typeof SecureUpdate!=="undefined" && SecureUpdate.supported(client);
+      const state=secure?await SecureUpdate.inspect(client):await OMSdkOTA.inspect(client);
+      const text=secure?`加密 OTA ${state.version} · 镜像 ${state.digest} · 已激活`:OMSdkOTA.describe(state);
+      $("sdk-ota-state").textContent=text;log(text);
+    },"");
     bind("sdk-ota-abort",async()=>{await OMSdkOTA.abort(client);$("sdk-ota-state").textContent=OMI18n.t("未提交的升级已取消，原应用和图库仍保留。");});
   }
   bind("set-time", () => { const date = new Date($("custom-time").value); if (!Number.isFinite(+date)) throw Error(OMI18n.t("请选择有效时间")); if(usesRegionRecord() && tab==="calendar")return OMRegionRecord.apply(client,activeRegion(),progress,date); return client.internationalCalendar(client.config.layout,$("calendar-language").value,!!(client.config.alternate&1),client.config.photoSlot,!!client.config.photoSource,progress,date,client.config.alternate&4?"contain":"prepared",client.config.alternate===26?0:client.config.alternate>>3); });
