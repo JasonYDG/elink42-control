@@ -3,6 +3,27 @@ const {test}=require("node:test"),assert=require("node:assert/strict"),fs=requir
 const root=path.resolve(__dirname,".."),site=path.join(root,"build/elink42-control");
 const migrationFile='firmware/elink42-v33-sdk19-migration.zip';
 const latestMigrationFile='firmware/elink42-v33-sdk21-migration.zip';
+test('five reminders use one native record and switch focus at the scheduled second on both panels',async()=>{
+  const vm=require('node:vm');
+  const files=['i18n.js','holidays.js','calendar.js','calendar-font.js','planner.js','course-table.js','school-native.js','reminder-native.js'];
+  const reminder=vm.runInNewContext(files.map(name=>fs.readFileSync(path.join(site,name),'utf8')).join('\n')+';OMReminder',{
+    document:{currentScript:{src:'https://localhost/console.js'}},URL,WebAssembly,Uint8Array,TextEncoder,TextDecoder,Response,DecompressionStream,
+    fetch:async url=>new Response(fs.readFileSync(path.join(site,url.pathname.slice(1))))
+  });
+  const reminders=[{text:'医院复诊',due:'2026-12-16T10:30:15'}, {text:'接机',due:'2026-12-17T10:00'},
+    {text:'提交报告',due:'2026-12-16T08:30'}, {text:'项目会议',due:'2026-12-18T14:00'}, {text:'采购用品',due:''}];
+  for(const model of [2,5]){
+    const options={reminders,model,country:0,deviceName:'ELINK42-4051CA',millivolts:3000,date:new Date('2026-12-16T02:30:14Z')};
+    const record=await reminder.pack(options);
+    assert.equal(record[11],5);
+    const before=await reminder.frame(options,record);
+    assert.equal(before.proof.count,5);assert.equal(before.proof.focus,2);assert.equal(before.proof.kind,5);
+    assert.equal(before.proof.next,Date.parse('2026-12-16T02:30:15Z')/1000);
+    const after=await reminder.frame({...options,date:new Date('2026-12-16T02:30:15Z')},record);
+    assert.equal(after.proof.focus,0);assert.equal(after.proof.next,Date.parse('2026-12-17T02:00:00Z')/1000);
+    assert.notDeepEqual(before.bytes,after.bytes);
+  }
+});
 test('calendar previews match each SDK revision\'s large-date glyphs and photo sidebar',async()=>{
   const vm=require('node:vm');
   const preview=vm.runInNewContext(fs.readFileSync(path.join(root,'sdk-preview.js'),'utf8')+';OMSdkPreview',{
@@ -62,7 +83,7 @@ test("SDK 42 online OTA offers both signed and standard packages without a proje
 test("Pages deploys the control client and bundled OTA with relative paths and exact hashes",()=>{
   const manifest=JSON.parse(fs.readFileSync(path.join(site,"site-manifest.json")));
   assert.equal(manifest.pages_url,"https://jasonydg.github.io/elink42-control/");
-  assert.equal(manifest.content,"web-control-with-bundled-signed-ota");assert.equal(manifest.version,'0.8.41');assert.equal(manifest.firmware_revision,33);assert.equal(manifest.sdk_revision,42);assert.equal(manifest.secure_ota_revision,4200);assert.equal(Object.keys(manifest.assets).length,352);
+  assert.equal(manifest.content,"web-control-with-bundled-signed-ota");assert.equal(manifest.version,'0.8.42');assert.equal(manifest.firmware_revision,33);assert.equal(manifest.sdk_revision,42);assert.equal(manifest.secure_ota_revision,4200);assert.equal(Object.keys(manifest.assets).length,352);
   assert.deepEqual(Object.keys(manifest.firmware_images).sort(),['2','5']);
   for(const row of Object.values(manifest.firmware_images)){assert.equal(row.application_bytes,238532);assert.match(row.application_sha256,/^[0-9a-f]{64}$/);assert.match(row.bundle_sha256,/^[0-9a-f]{64}$/);}
   assert.ok(manifest.assets["firmware.js"]);
@@ -169,7 +190,9 @@ test('only the named v33 and migration OTA ZIPs are public, with no raw firmware
 test("weather controls are absent and no firmware source, private keys or raw images are public",()=>{
   const html=fs.readFileSync(path.join(root,"index.html"),"utf8");
   assert.doesNotMatch(html,/id="(?:tab-weather|weather-editor|weather-key|weather-fetch)"/);
-  assert.doesNotMatch(html.match(/<select id="job-kind">([\s\S]*?)<\/select>/)[1],/value="weather"/);
+  const scheduled=html.slice(html.indexOf('<div id="schedule-editor"'),html.indexOf('<div id="ota-editor"'));
+  assert.match(scheduled,/id="job-text"/);
+  assert.doesNotMatch(scheduled,/value="weather"/);
   assert.match(html,/id="nav-stock"[^>]*data-i18n="股票日历">Stock calendar/);
   assert.match(html,/data-hosting="github-pages"/);assert.match(html,/connect-src 'self' data:;/);
   for(const p of fs.readdirSync(root,{recursive:true})){

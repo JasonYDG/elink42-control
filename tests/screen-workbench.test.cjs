@@ -1,7 +1,7 @@
 "use strict";
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const root=path.resolve(__dirname,'..'),context={TextEncoder,TextDecoder,Uint8Array,Uint8ClampedArray,DataView,atob,btoa,console};
-const {Screen,F,P}=vm.runInNewContext(['i18n.js','features.js','planner.js','course-table.js','protocol.js','screen-workbench.js'].map(n=>fs.readFileSync(path.join(root,n),'utf8')).join('\n')+';({Screen:OMScreen,F:OMFeatures,P:OMProtocol})',context);
+const {Screen,F,P}=vm.runInNewContext(['i18n.js','features.js','planner.js','course-table.js','protocol.js','reminder-native.js','screen-workbench.js'].map(n=>fs.readFileSync(path.join(root,n),'utf8')).join('\n')+';({Screen:OMScreen,F:OMFeatures,P:OMProtocol})',context);
 test('screen plan roundtrip preserves course/exam/layout/background and clears prior confirmation',()=>{
  const bytes=new Uint8Array(30000).fill(85),data=F.defaults();data.courses[0]='09:00 周末阅读';data.courses[1]='08:00 数学';data.exams=[{date:'2026-11-13',start:'09:00',end:'10:00',subject:'数学'}];data.examDays={'2026-11-13':'morning'};
  data.screenProfile={version:1,content:'week',update:'auto',country:2,language:'zh',style:4,page:1,source:1,slot:4,fit:'contain',frequency:3,background:{model:5,bytes:Buffer.from(bytes).toString('base64'),crc:P.crc16(bytes)},confirmed:{at:'2026-11-13T01:00:00Z',name:'ELINK42-4CB32B',signature:'1234',bootId:4}};
@@ -34,4 +34,14 @@ test('reminder deadlines preserve seconds and reject impossible dates',()=>{
  assert.equal(normalise('2026-11-29T09:30:00'),'2026-11-29T09:30');
  for(const value of ['2027-02-29T09:30:37','2026-11-31T09:30:37','2026-11-29T09:30:60'])
    assert.throws(()=>normalise(value));
+});
+
+test('screen plans keep the existing first reminder and validate each additional reminder',()=>{
+ const data=F.defaults();
+ data.screenProfile={content:'reminder',reminderText:'复诊',reminderDue:'2026-12-16T08:15',additionalReminders:[{text:'取药',due:'2026-12-17T09:00:45'}]};
+ const profile=Screen.parse(data).screenProfile;
+ assert.deepEqual(JSON.parse(JSON.stringify(Screen.reminders(profile))),[
+   {text:'复诊',due:'2026-12-16T08:15'},{text:'取药',due:'2026-12-17T09:00:45'}]);
+ assert.throws(()=>Screen.normalise({...profile,additionalReminders:[{text:'无效时间',due:'2026-02-29T09:00'}]}));
+ assert.throws(()=>Screen.normalise({...profile,additionalReminders:Array(64).fill({text:'一条',due:''})}));
 });

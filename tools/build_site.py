@@ -14,7 +14,7 @@ ASSETS = ['index.html', 'style.css', 'i18n.js', 'holidays.js', 'calendar.js', 'c
           'sdk-preview.js','sdk-preview.wasm','sdk6-preview.wasm','sdk7-preview.wasm','sdk8-preview.wasm','sdk9-preview.wasm','sdk10-preview.wasm','sdk22-preview.wasm','sdk-ota.js', 'ble.js', 'features.js', 'archive.js', 'ota.js', 'firmware.js', 'render.js', 'wallpapers.js', 'rotation.js', 'app.js', '.nojekyll']
 ASSETS += ['timetable.html', 'timetable.css', 'planner.js', 'course-table.js', 'school-native.js', 'reminder-native.js', 'course-editor.js', 'course-import.js', 'timetable-template.xlsx', 'vendor/xlsx.full.min.js', 'vendor/xlsx.LICENSE']
 SDK_REVISION = 42
-WEB_VERSION = '0.8.41'
+WEB_VERSION = '0.8.42'
 SDK_FILES = [f'firmware/elink42-sdk-v{SDK_REVISION}-{panel}.e42ota' for panel in ('tricolor-ssd1619','fourcolor-jd79668')]
 LEGACY_SDK_FILES = [f'firmware/elink42-sdk-v{revision}-{panel}.e42ota'
                     for revision in (6,7,8,9,10,12,14,15,16,17,18,19,20,21,22,23,24,28,31,32,33,34,36,37,38)

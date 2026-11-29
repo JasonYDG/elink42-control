@@ -1,6 +1,6 @@
 "use strict";
 const OMReminder = (() => {
-  const encoder=new TextEncoder(),none=65535,daySeconds=86400,heading="日程提醒",maxDays=9999;
+  const encoder=new TextEncoder(),none=65535,daySeconds=86400,heading="日程提醒",maxDays=9999,maxItems=64;
   const fixed="日程提醒项待办月日周一二三四五六还有天今天逾期待安排尚未设置日期其他提醒没有其他待办暂无今天，轻松一点设备未连接电量未读取…";
   const baselines=[6,7,5,-1]; // BDF baseline relative to each firmware text anchor.
   let cache;
@@ -30,10 +30,14 @@ const OMReminder = (() => {
     const date=options.date||new Date(),now=Math.floor(+date/1000);
     if(!Number.isFinite(now))throw Error("提醒预览时间无效");
     const zone=reminderZone(options.country,date),today=calendarDay(now,zone),rows=[];
-    if(options.text?.trim()){
-      const name=title(options.text);
-      if(options.due){
-        const civil=Date.parse(options.due+"Z");
+    const reminders=options.reminders??[{text:options.text??"",due:options.due}];
+    if(!Array.isArray(reminders) || reminders.length>maxItems)throw Error(OMI18n.t("最多添加 64 条提醒"));
+    for(const reminder of reminders){
+      if(!reminder || typeof reminder.text!=="string")throw Error("提醒内容无效");
+      if(!reminder.text.trim())continue;
+      const name=title(reminder.text);
+      if(reminder.due){
+        const civil=Date.parse(reminder.due+"Z");
         if(!Number.isFinite(civil))throw Error("截止时间无效");
         const {at,local,day}=deadline(new Date(civil-zone*3600000).toISOString(),today,zone);
         rows.push({title:name,day,minute:local.getUTCHours()*60+local.getUTCMinutes(),second:local.getUTCSeconds(),at});
@@ -42,12 +46,16 @@ const OMReminder = (() => {
     return {rows,zone,heading,now,today};
   }
   function model(options){
-    const data=entries(options),{now,today}=data,item=data.rows[0];
+    const data=entries(options),{now,today,rows}=data;
+    const order=rows.map((_,index)=>index).sort((a,b)=>rows[a].at-rows[b].at);
+    const reached=order.findLast(index=>rows[index].day===today && rows[index].at<=now);
+    const focus=reached??order[0],item=rows[focus];
     const kind=!item?0:item.day===none?1:item.day===today?(item.at<=now?5:3):item.day<today?4:2;
     let content=2166136261;const mix=b=>{content=Math.imul(content^b,16777619)>>>0;};
     for(const row of data.rows){for(const n of [row.day,row.minute,row.second]){mix(n&255);mix(n>>8);}encoder.encode(row.title+"\0").forEach(mix);}
     encoder.encode(data.heading+"\0").forEach(mix);
-    return {...data,count:data.rows.length,kind,days:item&&item.day!==none?Math.abs(item.day-today):0,focus:item?0:0xFFFFFFFF,next:item&&item.day!==none&&item.at>now?item.at:0,content};
+    const next=rows[order.find(index=>rows[index].day!==none && rows[index].at>now)]?.at??0;
+    return {...data,count:rows.length,kind,days:item&&item.day!==none?Math.abs(item.day-today):0,focus:focus??0xFFFFFFFF,next,content};
   }
   function lineBreak(value,measure,width=152){
     if(measure(value)<=width)return 0;
@@ -135,5 +143,5 @@ const OMReminder = (() => {
     const bytes=await pack(options);await frame(options,bytes);
     return OMSchool.apply(client,options,external,progress,{bytes,supported,format:4});
   }
-  return {supported,model,pack,frame,render,apply,lineBreak,validateDeadline};
+  return {supported,model,pack,frame,render,apply,lineBreak,validateDeadline,maxItems,maxDays};
 })();

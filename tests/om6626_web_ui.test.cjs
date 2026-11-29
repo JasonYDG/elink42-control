@@ -480,20 +480,59 @@ for(const model of [2,5])test(`UI ${model}: live single reminder, image and immu
   await u.file("image-file",{type:"image/png",size:123,name:"check.png"});assert.equal(u.rendered.at(-1).kind,"image");assert.equal(u.get("publish").disabled,false);
   await u.click("store-frame");assert.ok(u.packets.some(p=>p[0]===(model===5?0x40:0x40)));assert.ok(u.stored[0]);
 });
-test("single reminder field and deadline persist directly on input",async()=>{
+test("multiple reminder fields persist on input and pass all rows to the preview",async()=>{
   const u=ui(5,false,"zh");await u.click("tab-todo");
   await u.input("reminder-text","机场接人");await u.input("reminder-due","2026-12-21T09:30");
+  await u.click("reminder-add");
+  const [textLabel,dueLabel]=u.get("reminder-more").children[0].children;
+  const text=textLabel.children[1],due=dueLabel.children[1];
+  text.value="医院复检";await text.listeners.input();
+  due.value="2026-12-22T00:04:50";await due.listeners.input();
   const p=JSON.parse(u.local.get("om6626-workspace-v1")).screenProfile;
   assert.equal(p.reminderText,"机场接人");assert.equal(p.reminderDue,"2026-12-21T09:30");
-  assert.equal(u.rendered.at(-1).args[1].text,p.reminderText);
+  assert.deepEqual(p.additionalReminders,[{text:"医院复检",due:"2026-12-22T00:04:50"}]);
+  assert.deepEqual(JSON.parse(JSON.stringify(u.rendered.at(-1).args[1].reminders)),[{text:p.reminderText,due:p.reminderDue},...p.additionalReminders]);
+  await u.click("reminder-remove");
+  assert.equal(u.get("reminder-text").value,"医院复检");
+  assert.equal(u.get("reminder-due").value,"2026-12-22T00:04:50");
+  assert.equal(u.get("reminder-more").children.length,0);
 });
-test("template save and workspace export call real validation and persistence",async()=>{
-  const u=ui();await u.click("tab-template");u.get("template-name").value="晨间便笺";await u.click("template-save");
-  let data=JSON.parse(u.local.get("om6626-workspace-v1"));assert.equal(data.templates[0].name,"晨间便笺");
-  await u.click("template-new");u.get("element-text").value="{{date}}";await u.click("element-add");await u.click("template-save");
-  data=JSON.parse(u.local.get("om6626-workspace-v1"));assert.equal(data.templates.length,2);assert.equal(data.templates[1].elements[0].text,"{{date}}");
-  await u.click("template-export");assert.equal(u.downloads.at(-1).name,"om6626-template.epdtpl");
-  await u.click("workspace-export");assert.equal(u.downloads.at(-1).name,"elink42-screen-plan.json");
+test("the template editor and NFC are removed while imported template jobs still run",async()=>{
+  const html=fs.readFileSync(path.join(root,"index.html"),"utf8");
+  assert.doesNotMatch(html,/id="(?:tab-template|template-editor|job-template|nfc-[^"]+)"/);
+  const u=ui();await u.click("connect");await u.click("workspace-export");
+  assert.equal(u.downloads.at(-1).name,"elink42-screen-plan.json");
+  const data=JSON.parse(u.local.get("om6626-workspace-v1"));
+  data.templates.push({id:"old-template",name:"晨间便笺",width:400,height:300,elements:[
+    {type:"text",x:20,y:15,width:360,height:32,color:"black",fontSize:16,text:"{{title}}"}]});
+  data.jobs.push({id:"old-job",kind:"template",templateId:"old-template",title:"早上好",text:"今日计划",device:u.device.id,
+    at:new Date(Date.now()+120000).toISOString(),repeat:"once",enabled:true});
+  await u.file("workspace-import",new Blob([JSON.stringify(data)]));
+  u.advance(121000);const before=u.packets.length;await u.click("scheduler-start");
+  const render=u.rendered.findLast(row=>row.kind==="template");
+  assert.equal(render.args[1].id,"old-template");assert.equal(render.args[2].title,"早上好");
+  assert.ok(u.packets.slice(before).some(p=>p[0]===5));
+});
+test("photo calendar prepares the left image and resets only its image processing settings",async()=>{
+  const u=ui();
+  await u.click("nav-settings");await u.input("theme","dark");await u.input("packet-bytes","180","change");
+  await u.click("tab-schedule");await u.input("font-size","23","change");
+  await u.click("nav-photo");await u.click("photo-choose-new");
+  assert.equal(u.get("nav-photo").getAttribute("aria-pressed"),"true");
+  assert.equal(u.get("image-target-field").hidden,true);assert.equal(u.get("screen-workbench").hidden,true);
+  await u.file("image-file",{type:"image/png",size:100,name:"wide.png",width:800,height:600});
+  assert.equal(u.rendered.findLast(row=>row.kind==="image").args[2].target,"calendar");
+  assert.equal(u.get("red-threshold-field").hidden,true);
+  await u.input("preview-model","2");assert.equal(u.get("red-threshold-field").hidden,false);
+  await u.input("dither","floyd");assert.equal(u.get("red-threshold-field").hidden,true);
+  await u.input("dither-strength","0.5");assert.equal(u.get("dither-strength-value").textContent,"50%");
+  await u.input("brightness","24","change");await u.click("render-reset");
+  const settings=JSON.parse(u.local.get("om6626-workspace-v1")).settings;
+  assert.equal(settings.dither,"none");assert.equal(settings.brightness,0);assert.equal(settings.strength,1);
+  assert.equal(settings.theme,"dark");assert.equal(settings.fontSize,23);assert.equal(settings.packetBytes,180);
+  assert.equal(settings.imageTarget,"full");
+  await u.click("photo-editor-back");assert.equal(u.get("photo-calendar-editor").hidden,false);
+  await u.click("nav-gallery");assert.equal(u.get("image-target-field").hidden,false);
 });
 test("course menu uses the shared screen workbench and removes the obsolete seven-picture route",async()=>{
   const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
