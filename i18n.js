@@ -817,7 +817,23 @@ const OMTranslations = {
   "连接诊断": "Connection diagnostics",
   "检测 OTA 服务": "Check OTA service",
   "尚未检测；开始升级时会自动检查。": "Not checked; the service is checked automatically when updating.",
-  "外观与渲染": "Appearance and rendering",
+  "网页外观": "Console appearance",
+  "蓝牙与设备": "Bluetooth and device",
+  "设备操作与说明": "Device controls and help",
+  "高级蓝牙传输": "Advanced Bluetooth transfer",
+  "发送包上限（字节）": "Packet limit (bytes)",
+  "包间隔（毫秒）": "Packet delay (ms)",
+  "发送受设备协商容量限制。较小的包上限可能无法写入较长备注或调休表。": "Sending is limited by the negotiated capacity. A small packet limit may prevent writing long remarks or holiday overrides.",
+  "选择和调整壁纸": "Choose and adjust wallpaper",
+  "编辑日历壁纸": "Edit calendar wallpaper",
+  "返回图片日历": "Back to photo calendar",
+  "裁切与旋转": "Crop and rotate",
+  "图片算法": "Image processing",
+  "抖动强度": "Dithering strength",
+  "恢复图片算法默认值": "Reset image processing",
+  "网页定时推送": "Browser scheduler",
+  "定时文字样式": "Scheduled text appearance",
+  "正文字号": "Body text size",
   "主题": "Theme",
   "跟随系统": "Follow system",
   "浅色": "Light",
@@ -1022,7 +1038,13 @@ Object.assign(OMTranslations, {
 });
 Object.assign(OMTranslations, {
   "提醒内容": "Reminder text",
-  "输入即预览，最多 10 个字。截止时间按设备当地时间填写，最远可设到 9999 天后。": "Preview updates as you type. Enter up to 10 characters and a deadline within 9999 days in device local time."
+  "添加日程": "Add reminder",
+  "删除提醒": "Remove",
+  "提醒内容最多 10 个字": "Use up to 10 characters per reminder",
+  "截止时间无效": "Invalid due time",
+  "提醒列表格式无效": "Invalid reminder list",
+  "最多添加 64 条提醒": "Add up to 64 reminders",
+  "每条最多 10 个字。截止时间按设备当地时间填写，最远可设到 9999 天后。": "Use up to 10 characters per reminder. Due times use the device’s local time and can be up to 9999 days ahead."
 });
 const OMI18n = (() => {
   const characters = Object.fromEntries("财財猫貓鲤鯉纳納达達侠俠鹤鶴风風宝寶剑劍烟煙云雲见見游遊桥橋飞飛鸿鴻狮獅远遠宁寧壮壯丽麗乐樂鹰鷹银銀栖棲鸟鳥叶葉听聽麦麥鹭鷺莲蓮枫楓采採万萬与與专專两兩个個临臨为為亚亞产產仅僅从從价價会會传傳体體侧側储儲儿兒关關内內册冊写寫况況准準减減击擊划劃删刪别別办辦务務动動劳勞区區协協单單卫衛历歷压壓双雙发發变變台臺号號启啟响響唤喚围圍国國图圖坏壞处處备備复復学學实實宪憲宽寬对對导導将將尔爾层層属屬师師带帶庆慶库庫应應开開强強当當录錄径徑态態惊驚户戶执執护護报報择擇损損换換据據数數斋齋断斷无無旧舊时時显顯暂暫机機权權条條来來构構标標样樣检檢横橫气氣汉漢没沒浅淺测測浏瀏温溫湾灣满滿灯燈点點状狀独獨现現电電画畫盖蓋码碼确確离離种種称稱稣穌稳穩笺箋签簽简簡类類紧緊红紅约約级級纪紀纵縱线線细細终終绑綁结結给給络絡绝絕统統继繼绪緒续續编編缩縮网網联聯脑腦脚腳节節获獲蓝藍蛰蟄补補装裝观觀览覽计計认認议議记記许許设設证證识識诊診试試话話诞誕询詢详詳语語说說请請读讀课課调調败敗资資转轉轮輪载載较較辑輯输輸边邊迁遷过過运運这這进進连連适適选選释釋钟鐘钥鑰销銷锁鎖错錯镜鏡长長闭閉闲閒间間阈閾队隊际際随隨难難静靜页頁项項顺順须須预預频頻题題颜顏马馬驱驅验驗黄黃".match(/../gu).map(pair=>[...pair]));

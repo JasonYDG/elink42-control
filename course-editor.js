@@ -9,8 +9,9 @@
   let courses = previewMode ? sample : Array(7).fill(""), exams = [], examDays = {}, dirty = false, storageError = false, hadSaved = false, draft, viewPage = 0, pendingImport = null;
   let date = new Date(), day = date.getDay();
   function status(text, error = false) { $("status").textContent = text; $("status").classList.toggle("error", error); }
+  function setTheme(theme) { document.documentElement.dataset.theme = ["light", "dark"].includes(theme) ? theme : "system"; }
   try {
-    if (!previewMode) new OMFeatures.Store(localStorage);
+    if (!previewMode) setTheme(new OMFeatures.Store(localStorage).data.settings.theme);
     const raw = localStorage.getItem(key);
     hadSaved = !!raw;
     if (raw) {
@@ -25,6 +26,10 @@
   } catch (error) {
     storageError = true; status("本地课表读取失败，原数据未改动：" + error.message, true);
   }
+  if(!previewMode)window.addEventListener("storage",event=>{
+    if(event.key!==key)return;
+    try{setTheme(JSON.parse(event.newValue??"{}").settings?.theme);}catch{/* Preserve the current theme if the stored workspace is invalid. */}
+  });
   draft = CourseTable.parseWeek(courses);
   // Start the unsaved example on its actual weekday instead of copying it into other days.
   if (!hadSaved && previewMode) { date = new Date(2026, 10, 12, 12); day = 4; }

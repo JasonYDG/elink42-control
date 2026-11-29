@@ -2,20 +2,33 @@
 const OMScreen = (() => {
   const $=id=>document.getElementById(id), types=["calendar","photo","day","week","reminder","stock"];
   let hooks=null,context="calendar",tableDirty=false,last=null,pendingDay=null;
+  let reminderRows=[],deadlineMax="";
   const integer=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
+  function reminder({text="",due=""}={}) {
+    if(typeof text!=="string" || text.length>10)throw Error(OMI18n.t("提醒内容最多 10 个字"));
+    if(typeof due!=="string")throw Error(OMI18n.t("截止时间无效"));
+    if(due) {
+      const match=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(due);
+      if(!match)throw Error(OMI18n.t("截止时间无效"));
+      const [year,month,day,hour,minute,second]=match.slice(1).map(v=>Number(v||0));
+      if(year<1970 || year>2105 || month<1 || month>12 || day<1 || day>new Date(Date.UTC(year,month,0)).getUTCDate() || hour>23 || minute>59 || second>59)throw Error(OMI18n.t("截止时间无效"));
+      if(!second)due=due.slice(0,16);
+    }
+    return {text,due};
+  }
+  const reminders=p=>[{text:p.reminderText,due:p.reminderDue},...(p.additionalReminders||[])];
   function normalise(value={}) {
     if(!value || typeof value!=="object" || Array.isArray(value))throw Error("屏幕方案格式无效");
+    const first=reminder({text:value.reminderText??"",due:value.reminderDue??""});
     const p={version:1,content:value.content??"calendar",update:value.update??"auto",country:value.country??0,
       language:value.language??"zh",style:OMProtocol.calendarStyle(value.style??0),date:value.date??"",page:value.page??0,source:value.source??0,
-      slot:value.slot??255,fit:value.fit??"contain",frequency:value.frequency??0,reminderText:value.reminderText??"",reminderDue:value.reminderDue??"",background:value.background??null,confirmed:value.confirmed??null};
-    if(typeof p.reminderText!=="string" || p.reminderText.length>10)throw Error("提醒内容最多 10 个字");
-    if(typeof p.reminderDue!=="string")throw Error("截止时间无效");
-    if(p.reminderDue) {
-      const match=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(p.reminderDue);
-      if(!match)throw Error("截止时间无效");
-      const [year,month,day,hour,minute,second]=match.slice(1).map(v=>Number(v||0));
-      if(year<1970 || year>2105 || month<1 || month>12 || day<1 || day>new Date(Date.UTC(year,month,0)).getUTCDate() || hour>23 || minute>59 || second>59)throw Error("截止时间无效");
-      if(!second)p.reminderDue=p.reminderDue.slice(0,16);
+      slot:value.slot??255,fit:value.fit??"contain",frequency:value.frequency??0,reminderText:first.text,reminderDue:first.due,background:value.background??null,confirmed:value.confirmed??null};
+    if(value.additionalReminders!==undefined){
+      if(!Array.isArray(value.additionalReminders) || value.additionalReminders.length>=OMReminder.maxItems)throw Error(OMI18n.t("最多添加 64 条提醒"));
+      if(value.additionalReminders.length)p.additionalReminders=value.additionalReminders.map(row=>{
+        if(!row || typeof row.text!=="string" || typeof row.due!=="string")throw Error(OMI18n.t("提醒列表格式无效"));
+        return reminder(row);
+      });
     }
     if(value.version!==undefined && value.version!==1 || !types.includes(p.content) || !["auto","snapshot"].includes(p.update) ||
        ![0,2,3].includes(p.country) || !["zh","en"].includes(p.language) || ![0,1,2,4,5,10,11,12,14].includes(p.style) ||
@@ -51,7 +64,8 @@ const OMScreen = (() => {
     const old=current();return normalise({...old,content:$("screen-content").value,update:$("screen-update").value,
       country:Number($("calendar-layout").value),language:$("calendar-language").value,style:Number($("sdk-month-style").value)||0,
       date:$("screen-update").value==="auto"?"":$("calendar-date").value,page:Number($("school-page").value)-1,
-      source:Number($("gallery-source").value),slot:$("screen-content").value==="photo"?($("photo-slot").value===""?255:Number($("photo-slot").value)):old.slot,fit:$("photo-fit").value,frequency:Number($("auto-frequency").value)||0,reminderText:$("reminder-text").value,reminderDue:$("reminder-due").value});
+      source:Number($("gallery-source").value),slot:$("screen-content").value==="photo"?($("photo-slot").value===""?255:Number($("photo-slot").value)):old.slot,fit:$("photo-fit").value,frequency:Number($("auto-frequency").value)||0,reminderText:$("reminder-text").value,reminderDue:$("reminder-due").value,
+      additionalReminders:reminderRows.map(row=>({text:row.text.value,due:row.due.value}))});
   }
   function signature(data,p){
     const clean={...p,confirmed:null};let h=2166136261;
@@ -62,12 +76,43 @@ const OMScreen = (() => {
   function persist(){
     if(!hooks)return;const data=OMFeatures.clone(hooks.read());data.screenProfile=capture();data.settings.calendarCountry=data.screenProfile.country;data.settings.calendarLanguage=data.screenProfile.language;hooks.save(data);status();
   }
+  function watchReminderInput(input){
+    input.addEventListener("input",()=>{
+      input.setCustomValidity?.("");
+      try{persist();hooks.preview();}catch(error){input.setCustomValidity?.(error.message);input.reportValidity?.();}
+    });
+  }
+  function addReminderRow({text="",due=""}={}){
+    const row=document.createElement("div");row.className="reminder-row";
+    function field(key,type,value){
+      const label=document.createElement("label"),caption=document.createElement("span"),input=document.createElement("input");
+      caption.dataset.i18n=key;caption.textContent=OMI18n.t(key);
+      input.type=type;input.value=value;label.append(caption,input);row.append(label);watchReminderInput(input);
+      return input;
+    }
+    const textInput=field("提醒内容","text",text),dueInput=field("截止时间","datetime-local",due);
+    textInput.maxLength=10;textInput.setAttribute("aria-describedby","reminder-hint");
+    dueInput.step="1";dueInput.max=deadlineMax;
+    const remove=document.createElement("button");remove.type="button";remove.dataset.i18n="删除提醒";remove.textContent=OMI18n.t("删除提醒");row.append(remove);
+    const entry={text:textInput,due:dueInput,remove};
+    remove.addEventListener("click",()=>{row.remove();reminderRows=reminderRows.filter(item=>item!==entry);persist();hooks.preview();$("reminder-add").focus();});
+    reminderRows.push(entry);$("reminder-more").append(row);return textInput;
+  }
+  function setReminderFields(items){
+    const [first,...rest]=items;
+    $("reminder-text").value=first?.text??"";$("reminder-due").value=first?.due??"";
+    $("reminder-text").setCustomValidity?.("");$("reminder-due").setCustomValidity?.("");
+    $("reminder-more").replaceChildren();reminderRows=[];rest.forEach(addReminderRow);
+  }
+  function setDeadlineMax(value){
+    deadlineMax=value;$("reminder-due").max=value;
+    for(const row of reminderRows)row.due.max=value;
+  }
   function fields(p,previewDate=p.date){
     $("screen-content").value=p.content;$("screen-update").value=p.update;$("calendar-layout").value=String(p.country);$("calendar-language").value=p.language;
     $("photo-country").value=String(p.country);$("photo-language").value=p.language;
     $("sdk-month-style").value=String(p.style);$("calendar-date").value=previewDate;$("school-view").value=p.content==="day"?"day":"week";$("school-page").value=String(p.page+1);
-    $("reminder-text").value=p.reminderText;
-    $("reminder-due").value=p.reminderDue;
+    setReminderFields(reminders(p));
     $("gallery-source").value=$("photo-source").value=String(p.source);$("photo-fit").value=p.fit;$("auto-frequency").value=String(p.frequency);
     $("calendar-date").disabled=p.update==="auto" && p.content!=="calendar";
     if(p.slot!==255 && !Array.from($("photo-slot").options||[]).some(o=>o.value===String(p.slot))){const o=document.createElement("option");o.value=String(p.slot);o.textContent="位置 "+p.slot;$("photo-slot").append(o);}
@@ -82,10 +127,13 @@ const OMScreen = (() => {
     $("screen-apply").textContent=OMI18n.t(state.runtime?.bootId && saved?.bootId && state.runtime.bootId!==saved.bootId?"恢复方案到屏幕":p.update==="snapshot"?"发送当前画面":"应用并自动更新");
     const requiredSDK=OMProtocol.calendarStyleRevision(p.style);
     const scene=["calendar","photo-calendar","course","todo","stock"].includes(context),ready=state.ready&&!state.busy;
-    $("screen-apply").hidden=!scene;$("screen-apply").disabled=!ready || !state.frame || (p.content==="reminder" && !p.reminderText.trim()) || tableDirty || (p.content==="calendar" && p.update==="auto" && state.regional && !state.regionSupported) || (p.content==="calendar" && !state.regional && p.update==="auto" && p.style>=9 && !(state.revision>=requiredSDK)) || (p.update==="auto" && (["day","week"].includes(p.content) && !state.school || p.content==="reminder" && !state.reminder)) || (p.content==="photo"&&!p.background);
+    $("screen-apply").hidden=!scene;$("screen-apply").disabled=!ready || !state.frame || (p.content==="reminder" && !reminders(p).some(row=>row.text.trim())) || tableDirty || (p.content==="calendar" && p.update==="auto" && state.regional && !state.regionSupported) || (p.content==="calendar" && !state.regional && p.update==="auto" && p.style>=9 && !(state.revision>=requiredSDK)) || (p.update==="auto" && (["day","week"].includes(p.content) && !state.school || p.content==="reminder" && !state.reminder)) || (p.content==="photo"&&!p.background);
     $("workspace-export").disabled=$("workspace-import").disabled=state.busy||tableDirty;
     $("course-frame").inert=!!state.busy;
     for(const id of ["screen-content","screen-update","calendar-layout","calendar-language","sdk-month-style","school-page","photo-country","photo-language","reminder-text","reminder-due"])$(id).disabled=!!state.busy;
+    $("reminder-add").disabled=!!state.busy || reminderRows.length+1>=OMReminder.maxItems;
+    $("reminder-remove").disabled=!!state.busy || (!p.reminderText && !p.reminderDue && !reminderRows.length);
+    for(const row of reminderRows)row.text.disabled=row.due.disabled=row.remove.disabled=!!state.busy;
     $("screen-update-field").hidden=p.content==="calendar" || p.content==="stock";
     $("screen-update").disabled=!!state.busy || $("screen-update-field").hidden;
     $("calendar-date").disabled=!!state.busy || (p.update==="auto" && p.content!=="calendar");
@@ -104,12 +152,12 @@ const OMScreen = (() => {
       else if(["calendar","photo","reminder"].includes(type)){$("screen-update").value="auto";$("calendar-date").value="";}
       persist();
     }
-    if(tab==="course"&&!$("course-frame").getAttribute("src"))$("course-frame").src="timetable.html?embedded=1&v=0.8.41";
+    if(tab==="course"&&!$("course-frame").getAttribute("src"))$("course-frame").src="timetable.html?embedded=1&v=0.8.42";
     status();
   }
   function openCourse(day){
     pendingDay=integer(day,0,6)?day:null;
-    const frame=$("course-frame");if(!frame.getAttribute("src"))frame.src="timetable.html?embedded=1&v=0.8.41";
+    const frame=$("course-frame");if(!frame.getAttribute("src"))frame.src="timetable.html?embedded=1&v=0.8.42";
     sendSelection();
     frame.scrollIntoView?.({behavior:"smooth",block:"start"});
   }
@@ -145,7 +193,7 @@ const OMScreen = (() => {
       return year;
     }
     const next=parse(input,capture());exportPlan("elink42-screen-plan-before-import.json");hooks.save(next);tableDirty=false;restore();
-    $("course-frame").removeAttribute("src");if(["day","week"].includes(current().content)){$("course-frame").src="timetable.html?embedded=1&v=0.8.41";pendingDay=null;}
+    $("course-frame").removeAttribute("src");if(["day","week"].includes(current().content)){$("course-frame").src="timetable.html?embedded=1&v=0.8.42";pendingDay=null;}
     $("plan-state").textContent="方案已导入到网页；原方案已导出备份。确认预览后再应用到设备。";
   }
   function confirmed(runtime,name,appliedSignature){
@@ -172,9 +220,14 @@ const OMScreen = (() => {
   }
   function init(callbacks){
     hooks=callbacks;
-    for(const id of ["reminder-text","reminder-due"])$(id).addEventListener("input",()=>{
-      const input=$(id);input.setCustomValidity?.("");
-      try{persist();hooks.preview();}catch(error){input.setCustomValidity?.(error.message);input.reportValidity?.();}
+    for(const id of ["reminder-text","reminder-due"])watchReminderInput($(id));
+    $("reminder-add").addEventListener("click",()=>{
+      if($("reminder-add").disabled)return;
+      const input=addReminderRow();persist();input.focus();
+    });
+    $("reminder-remove").addEventListener("click",()=>{
+      if($("reminder-remove").disabled)return;
+      setReminderFields(reminders(capture()).slice(1));persist();hooks.preview();$("reminder-text").focus();
     });
     $("screen-content").addEventListener("change",()=>{if(["calendar","photo"].includes($("screen-content").value))$("screen-update").value="auto";const p=capture();fields(p);persist();hooks.show(p.content);if(["day","week"].includes(p.content))openCourse();});
     $("school-view").addEventListener("change",()=>{$("screen-content").value=$("school-view").value;persist();hooks.preview();});
@@ -197,5 +250,5 @@ const OMScreen = (() => {
     window.addEventListener("storage",e=>{if(e.key==="om6626-workspace-v1"){hooks.refresh();hooks.preview();status();}});
     restore();
   }
-  return {normalise,parse,current,capture,signature,persist,restore,device,context:contextChanged,init,exportPlan,importPlan,confirmed,setBackground,background,paintBackground,openCourse,saveBeforeOTA,hasProfile:()=>!!hooks?.read().screenProfile,dirty:()=>tableDirty};
+  return {normalise,parse,current,capture,signature,persist,restore,device,context:contextChanged,init,exportPlan,importPlan,confirmed,setBackground,background,paintBackground,openCourse,saveBeforeOTA,reminders,setDeadlineMax,hasProfile:()=>!!hooks?.read().screenProfile,dirty:()=>tableDirty};
 })();
