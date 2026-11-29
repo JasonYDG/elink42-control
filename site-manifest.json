@@ -1,6 +1,6 @@
 {
   "version": "0.8.42",
-  "sdk_revision": 42,
+  "sdk_revision": 43,
   "secure_ota_revision": 4200,
   "repository": "JasonYDG/elink42-control",
   "pages_url": "https://jasonydg.github.io/elink42-control/",
@@ -19,7 +19,7 @@
     }
   },
   "assets": {
-    "index.html": "15d332ee4ec8881e7511fd0cdd3b01b083e6b4796b60c0cfa1b1b6bcfcd6bd61",
+    "index.html": "caf4bad825f57e03afd65d502faee5ddb7385520a4432410d49c24791f1d0d78",
     "style.css": "c84eba30a14bba4432984de256a882a3f288f92f939cc7d364349bf3dc83ba6b",
     "i18n.js": "694b3e080f2925bdaa0583537b2b55163f8977875eaed83531dcb8b386f51adb",
     "holidays.js": "19fcbf9ccffc67c15987cafaf6e49364fc038d142568e58467f27e3be3a01655",
@@ -64,8 +64,8 @@
     "screen-workbench.js": "1c6864fb6092bd54628cef99e93f949d012145c8a6be475b5c1e25f73a07a68a",
     "tools/serve_local.py": "f29a1340f5a4d0549f887e08449675f704af28ec32bfe6331e0596d22b43da63",
     "firmware/LICENSES.txt": "beaa3b62e3fedebdfc6f1d410ad0d94c877b740a440d90c50e73a3913f018935",
-    "firmware/elink42-sdk-v42-tricolor-ssd1619.e42ota": "2660a07edfffde798ae539ac138efaacd700cf45d3752eeead52b04f6c3abf84",
-    "firmware/elink42-sdk-v42-fourcolor-jd79668.e42ota": "a09d19d7d23f6050a82c8894d315adc7f69e7d2d10cafdb62c395adc5d67a850",
+    "firmware/elink42-sdk-v43-tricolor-ssd1619.e42ota": "ddba8ab42e082fce1784c1618042e43f0c699901a25ce41e28b0986ad9c55cce",
+    "firmware/elink42-sdk-v43-fourcolor-jd79668.e42ota": "f2b06e32f890e7b18dfe552d091f39904e63d55ec1a8ee5b2d337f981a02e72d",
     "calendar-font.js": "2db8e5440ddc64c8843c317f739aacbf53401991829bdeaed76ec634f4101608",
     "fonts/fusion-pixel-10px-monospaced-zh_hans.bdf.gz": "f9a37b40f3dd350a2cad858a5be25d825423a2e013e790d1ecd129227f1f1b2d",
     "fonts/fusion-pixel-12px-monospaced-zh_hans.bdf.gz": "1cc43ef154f2b223d085889d0d2f6ace35b56e11488db7897768d06de6f10ae4",
@@ -125,6 +125,8 @@
     "firmware/elink42-sdk-v37-fourcolor-jd79668.e42ota": "a3d59e988b0fa2c685061c3b8f3f356247b6145c8dbc1d519c78166340a697b5",
     "firmware/elink42-sdk-v38-tricolor-ssd1619.e42ota": "24c5441bd2e913269ee8f12904420c58400c8d10243ede84fe12ce280da6c0be",
     "firmware/elink42-sdk-v38-fourcolor-jd79668.e42ota": "f26bdf8c21a9724d2a7e1f9b4956d174d082e108e7437ce92eb0353c071a5344",
+    "firmware/elink42-sdk-v42-tricolor-ssd1619.e42ota": "2660a07edfffde798ae539ac138efaacd700cf45d3752eeead52b04f6c3abf84",
+    "firmware/elink42-sdk-v42-fourcolor-jd79668.e42ota": "a09d19d7d23f6050a82c8894d315adc7f69e7d2d10cafdb62c395adc5d67a850",
     "firmware/ELINK42-SSD1619-Secure-4200.e42ota": "933dceeb0e70ef33fefd3aef8bd2a3e0837d491d5076f1082173cc331753e0a9",
     "firmware/ELINK42-JD79668-Secure-4200.e42ota": "2818a7676bd40e37018849b1a4478399c90f0eae7d52e9914eebef94a3592631",
     "firmware/elink42-tricolor-ssd1619-v33-ota.zip": "1a2c0508fb819a5a8455d780f20d2539e4bf6361deb1b573a46a186fa2d364cc",
