@@ -83,7 +83,7 @@ test("SDK 43 online OTA offers both signed and standard packages without a proje
 test("Pages deploys the control client and bundled OTA with relative paths and exact hashes",()=>{
   const manifest=JSON.parse(fs.readFileSync(path.join(site,"site-manifest.json")));
   assert.equal(manifest.pages_url,"https://jasonydg.github.io/elink42-control/");
-  assert.equal(manifest.content,"web-control-with-bundled-signed-ota");assert.equal(manifest.version,'0.8.42');assert.equal(manifest.firmware_revision,33);assert.equal(manifest.sdk_revision,43);assert.equal(manifest.secure_ota_revision,4200);assert.equal(Object.keys(manifest.assets).length,354);
+  assert.equal(manifest.content,"web-control-with-bundled-signed-ota");assert.equal(manifest.version,'0.8.42');assert.equal(manifest.firmware_revision,33);assert.equal(manifest.sdk_revision,43);assert.equal(manifest.secure_ota_revision,4200);assert.equal(Object.keys(manifest.assets).length,394);
   assert.deepEqual(Object.keys(manifest.firmware_images).sort(),['2','5']);
   for(const row of Object.values(manifest.firmware_images)){assert.equal(row.application_bytes,238532);assert.match(row.application_sha256,/^[0-9a-f]{64}$/);assert.match(row.bundle_sha256,/^[0-9a-f]{64}$/);}
   assert.ok(manifest.assets["firmware.js"]);

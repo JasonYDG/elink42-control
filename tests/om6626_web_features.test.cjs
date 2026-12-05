@@ -142,12 +142,12 @@ test('A-share quote parsing preserves nulls and source times and rejects malform
 
 test('built-in wallpapers exclude the reported error screenshot and retain stable image IDs',()=>{
   const rows=vm.runInNewContext(fs.readFileSync(path.join(root,'wallpapers.js'),'utf8')+';OMWallpapers');
-  assert.equal(rows.length,118);assert.equal(rows.filter(r=>r.kind==='calendar').length,74);
-  assert.equal(new Set(rows.map(r=>r.id)).size,118);
+  assert.equal(rows.length,138);assert.equal(rows.filter(r=>r.kind==='calendar').length,84);
+  assert.equal(new Set(rows.map(r=>r.id)).size,138);
   assert.ok(!rows.some(r=>r.id==='full-39'||r.original_sha256==='f2536f21c356d69d148735869b8814922e3a172bf10d5c56f8d0a1b5ff43ab1b'));
   assert.ok(!rows.some(r=>['full-40','full-41'].includes(r.id)||['AAA','BBB'].includes(r.code)));
   assert.ok(rows.every(r=>typeof r.title==='string'&&r.title.length>1&&typeof r.title_en==='string'&&r.title_en.length>1));
-  assert.equal(rows.filter(r=>r.category==='verse').length,12);
+  assert.equal(rows.filter(r=>r.category==='verse'&&r.kind==='calendar').length,22);
   const monthly=rows.filter(r=>r.month);
   assert.deepEqual(Array.from(monthly,r=>r.month).sort((a,b)=>a-b),Array.from({length:12},(_,i)=>i+1));
   assert.ok(monthly.every(r=>r.image.endsWith('-yellow.png')&&r.width===512&&r.height===600));
@@ -159,7 +159,20 @@ test('built-in wallpapers exclude the reported error screenshot and retain stabl
   const data=vm.runInNewContext(fs.readFileSync(path.join(root,'holidays.js'),'utf8')+';OMHolidays');
   assert.deepEqual(Array.from(holidays,r=>r.holiday).sort(),Object.keys(data.names).filter(k=>!['work','observed'].includes(k)).sort());
   assert.equal(new Set(rows.filter(r=>['term','holiday'].includes(r.category)).map(r=>r.original_sha256)).size,44);
-  assert.ok(rows.filter(r=>r.kind==='calendar').every(r=>r.width===512&&r.height===600));
+  assert.ok(rows.filter(r=>r.kind==='calendar'&&r.height!==300).every(r=>r.width===512&&r.height===600));
+  const newPoems=rows.filter(r=>r.category==='verse'&&r.height===300);
+  const fullPoems=newPoems.filter(r=>r.kind==='full'),calendarPoems=newPoems.filter(r=>r.kind==='calendar');
+  assert.equal(fullPoems.length,10);
+  const verses=items=>Array.from(items,r=>[r.code,r.quotation,r.attribution]);
+  assert.deepEqual(verses(fullPoems),verses(calendarPoems));
+  for(const row of newPoems){
+    assert.ok(row.quotation&&row.attribution);
+    const png=fs.readFileSync(path.join(root,row.image));
+    const width=row.kind==='full'?400:256;
+    assert.equal(row.width,width);assert.equal(row.height,300);
+    assert.equal(png.readUInt32BE(16),width);assert.equal(png.readUInt32BE(20),300);
+    assert.equal(png.readUInt8(24),2);assert.equal(png.readUInt8(25),3); // 2-bit indexed PNG
+  }
   for(const row of rows)for(const key of ['image','thumbnail'])assert.ok(fs.existsSync(path.join(root,row[key])));
 });
 

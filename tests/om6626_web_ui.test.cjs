@@ -576,13 +576,19 @@ test("country holiday summaries show local upcoming holidays and China overrides
 test('homepage works without the firmware payload and creates wallpaper cards only after opening the library',async()=>{
  const u=ui(5,true,'zh',true,{revision:33,noBuiltin:true,catalogFailure:true});
  assert.equal(u.get('library-grid').children.length,0);assert.equal(u.scriptRequests(),0);
- assert.equal(u.catalogRequests.length,0);
+ assert.equal(u.catalogRequests.length,0);assert.equal(u.fetchCount(),0);
  await u.click('connect');assert.match(u.get('firmware-state').textContent,/v33/);assert.equal(u.scriptRequests(),0);
  await u.click('nav-gallery');assert.equal(u.get('library-grid').children.length,0);
+ assert.equal(u.get('wallpaper-library').open,false);assert.equal(u.catalogRequests.length,0);
+ u.get('wallpaper-library').open=true;await u.get('wallpaper-library').listeners.toggle();
  assert.match(u.get('library-state').textContent,/重试/);
- await u.get('library-state').children.at(-1).click();assert.equal(u.get('library-grid').children.length,44);
+ await u.get('library-state').children.at(-1).click();assert.equal(u.get('library-grid').children.length,54);
+ assert.equal(u.fetchCount(),0);
  u.get('wallpaper-library').open=false;await u.get('wallpaper-library').listeners.toggle();assert.equal(u.get('library-grid').children.length,0);
- u.get('wallpaper-library').open=true;await u.get('wallpaper-library').listeners.toggle();assert.equal(u.get('library-grid').children.length,44);
+ u.get('wallpaper-library').open=true;await u.get('wallpaper-library').listeners.toggle();assert.equal(u.get('library-grid').children.length,54);
+ const before=u.packets.length;
+ await u.get('library-grid').children[0].click();
+ assert.equal(u.fetchCount(),1);assert.equal(u.packets.length,before);
  await u.click('nav-calendar');assert.equal(u.get('library-grid').children.length,0);assert.equal(u.scriptRequests(),0);
  assert.equal(u.catalogRequests.length,2);
 });
@@ -614,14 +620,16 @@ test('a timed-out built-in download releases the UI and late success does not st
 });
 
 test('wallpaper categories separate months, individual solar terms, holidays and original art',async()=>{
- const u=ui();await u.click('nav-gallery');assert.equal(u.get('library-category-label').hidden,true);
+ const u=ui();await u.click('nav-gallery');
+ u.get('wallpaper-library').open=true;await u.get('wallpaper-library').listeners.toggle();
+ assert.equal(u.get('library-category-label').hidden,true);
  await u.click('library-calendar');assert.equal(u.get('library-category-label').hidden,false);
- assert.equal(u.get('library-grid').children.length,74);
- assert.equal(u.get('library-grid').children[0].dataset.wallpaper,'calendar-110');
- for(const [category,count]of [['verse',12],['month',12],['term',24],['holiday',20],['art',6],['all',74]]){
+ assert.equal(u.get('library-grid').children.length,84);
+ assert.equal(u.get('library-grid').children[0].dataset.wallpaper,'calendar-201');
+ for(const [category,count]of [['verse',22],['month',12],['term',24],['holiday',20],['art',6],['all',84]]){
   await u.input('library-category',category,'change');assert.equal(u.get('library-grid').children.length,count);
  }
- await u.click('library-full');assert.equal(u.get('library-grid').children.length,44);
+ await u.click('library-full');assert.equal(u.get('library-grid').children.length,54);
  assert.equal(u.get('library-category-label').hidden,true);
  await u.input('ui-language','zh-Hant','change');
  const cards=u.get('library-grid').children;

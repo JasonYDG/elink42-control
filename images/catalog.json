@@ -1,6 +1,326 @@
 {
   "images": [
     {
+      "path": "full-screen/verse/orioles-willows.png",
+      "origin": "ImageGen ink illustration with Ma Shan Zheng brush inscription",
+      "dimensions": [
+        400,
+        300
+      ],
+      "id": "full-201",
+      "title": "黄鹂鸣翠柳",
+      "title_en": "Orioles in the Willows",
+      "category": "verse",
+      "quotation": "两个黄鹂鸣翠柳，一行白鹭上青天。",
+      "attribution": "杜甫《绝句》",
+      "sha256": "3d21337ad4a2095ac20fe856e9704a222b267719c04e9710f01851e7bd37a33e",
+      "size": 7004
+    },
+    {
+      "path": "calendar-wallpapers/verse/orioles-willows.png",
+      "origin": "ImageGen ink illustration with Ma Shan Zheng brush inscription",
+      "dimensions": [
+        256,
+        300
+      ],
+      "id": "calendar-201",
+      "title": "黄鹂鸣翠柳",
+      "title_en": "Orioles in the Willows",
+      "category": "verse",
+      "quotation": "两个黄鹂鸣翠柳，一行白鹭上青天。",
+      "attribution": "杜甫《绝句》",
+      "sha256": "ff8be11debc8810ef7d8d41362fde5fe2d7a60907be9f0052c6bbcb766e563fa",
+      "size": 5376
+    },
+    {
+      "path": "full-screen/verse/autumn-mountain.png",
+      "origin": "ImageGen ink illustration with Ma Shan Zheng brush inscription",
+      "dimensions": [
+        400,
+        300
+      ],
+      "id": "full-202",
+      "title": "霜叶红于二月花",
+      "title_en": "Crimson Frost Leaves",
+      "category": "verse",
+      "quotation": "停车坐爱枫林晚，霜叶红于二月花。",
+      "attribution": "杜牧《山行》",
+      "sha256": "23872d06087b77de7bdf17da6331235142f70870543dd75dd0e6a02e2426b462",
+      "size": 9505
+    },
+    {
+      "path": "calendar-wallpapers/verse/autumn-mountain.png",
+      "origin": "ImageGen ink illustration with Ma Shan Zheng brush inscription",
+      "dimensions": [
+        256,
+        300
+      ],
+      "id": "calendar-202",
+      "title": "霜叶红于二月花",
+      "title_en": "Crimson Frost Leaves",
+      "category": "verse",
+      "quotation": "停车坐爱枫林晚，霜叶红于二月花。",
+      "attribution": "杜牧《山行》",
+      "sha256": "e757580c1bef589c8c9b2fd180032a4a5b8b0c1d1710ed3a8b778f4c118d3628",
+      "size": 7209
+    },
+    {
+      "path": "full-screen/verse/maple-bridge-mooring.png",
+      "origin": "ImageGen ink illustration with Ma Shan Zheng brush inscription",
+      "dimensions": [
+        400,
+        300
+      ],
+      "id": "full-203",
+      "title": "枫桥夜泊",
+      "title_en": "Night Mooring at Maple Bridge",
+      "category": "verse",
+      "quotation": "姑苏城外寒山寺，夜半钟声到客船。",
+      "attribution": "张继《枫桥夜泊》",
+      "sha256": "888a27e813f0bec7712bc91c353b323d0f6ee74672fe9cf24e49f55f43607418",
+      "size": 7354
+    },
+    {
+      "path": "calendar-wallpapers/verse/maple-bridge-mooring.png",
+      "origin": "ImageGen ink illustration with Ma Shan Zheng brush inscription",
+      "dimensions": [
+        256,
+        300
+      ],
+      "id": "calendar-203",
+      "title": "枫桥夜泊",
+      "title_en": "Night Mooring at Maple Bridge",
+      "category": "verse",
+      "quotation": "姑苏城外寒山寺，夜半钟声到客船。",
+      "attribution": "张继《枫桥夜泊》",
+      "sha256": "d50e74c0da4f5f7f133dea3b0150543449b00abd834fdce405ef1057a0f84507",
+      "size": 5580
+    },
+    {
+      "path": "full-screen/verse/white-emperor-city.png",
+      "origin": "ImageGen ink illustration with Ma Shan Zheng brush inscription",
+      "dimensions": [
+        400,
+        300
+      ],
+      "id": "full-204",
+      "title": "轻舟过万山",
+      "title_en": "Through Ten Thousand Mountains",
+      "category": "verse",
+      "quotation": "两岸猿声啼不住，轻舟已过万重山。",
+      "attribution": "李白《早发白帝城》",
+      "sha256": "5551a23726f75fd53e02cb04dcc973833e99de832d107df0fc2a63ac01dcd165",
+      "size": 7827
+    },
+    {
+      "path": "calendar-wallpapers/verse/white-emperor-city.png",
+      "origin": "ImageGen ink illustration with Ma Shan Zheng brush inscription",
+      "dimensions": [
+        256,
+        300
+      ],
+      "id": "calendar-204",
+      "title": "轻舟过万山",
+      "title_en": "Through Ten Thousand Mountains",
+      "category": "verse",
+      "quotation": "两岸猿声啼不住，轻舟已过万重山。",
+      "attribution": "李白《早发白帝城》",
+      "sha256": "908f441123e8e8e21c86e5feb93fb606730617b89a40e92d907a9209df5c5a5d",
+      "size": 4707
+    },
+    {
+      "path": "full-screen/verse/west-lake-spring.png",
+      "origin": "ImageGen ink illustration with Ma Shan Zheng brush inscription",
+      "dimensions": [
+        400,
+        300
+      ],
+      "id": "full-205",
+      "title": "乱花迷人眼",
+      "title_en": "West Lake in Spring",
+      "category": "verse",
+      "quotation": "乱花渐欲迷人眼，浅草才能没马蹄。",
+      "attribution": "白居易《钱塘湖春行》",
+      "sha256": "6b6646aae12564d87d4a526e56a517f6b3b022f2ed8698b982ea7388e9f5614d",
+      "size": 7375
+    },
+    {
+      "path": "calendar-wallpapers/verse/west-lake-spring.png",
+      "origin": "ImageGen ink illustration with Ma Shan Zheng brush inscription",
+      "dimensions": [
+        256,
+        300
+      ],
+      "id": "calendar-205",
+      "title": "乱花迷人眼",
+      "title_en": "West Lake in Spring",
+      "category": "verse",
+      "quotation": "乱花渐欲迷人眼，浅草才能没马蹄。",
+      "attribution": "白居易《钱塘湖春行》",
+      "sha256": "166e578d9ece704e967c032e56f2c720bd7f7690e775846355aecf177dca8a42",
+      "size": 5521
+    },
+    {
+      "path": "full-screen/verse/village-beyond-willows.png",
+      "origin": "ImageGen ink illustration with Ma Shan Zheng brush inscription",
+      "dimensions": [
+        400,
+        300
+      ],
+      "id": "full-206",
+      "title": "柳暗花明又一村",
+      "title_en": "The Village Beyond the Willows",
+      "category": "verse",
+      "quotation": "山重水复疑无路，柳暗花明又一村。",
+      "attribution": "陆游《游山西村》",
+      "sha256": "7807298e586f5dd1f6c3f6abe746de98d76c8f9ece5c72dcc58dc13bf2b715c1",
+      "size": 8748
+    },
+    {
+      "path": "calendar-wallpapers/verse/village-beyond-willows.png",
+      "origin": "ImageGen ink illustration with Ma Shan Zheng brush inscription",
+      "dimensions": [
+        256,
+        300
+      ],
+      "id": "calendar-206",
+      "title": "柳暗花明又一村",
+      "title_en": "The Village Beyond the Willows",
+      "category": "verse",
+      "quotation": "山重水复疑无路，柳暗花明又一村。",
+      "attribution": "陆游《游山西村》",
+      "sha256": "1cbc3a465b642948cb9e77c62845fd2fe66c5b75887557b192b32dfce2654920",
+      "size": 6661
+    },
+    {
+      "path": "full-screen/verse/friends-across-distance.png",
+      "origin": "ImageGen ink illustration with Ma Shan Zheng brush inscription",
+      "dimensions": [
+        400,
+        300
+      ],
+      "id": "full-207",
+      "title": "海内存知己",
+      "title_en": "Friends Across the Miles",
+      "category": "verse",
+      "quotation": "海内存知己，天涯若比邻。",
+      "attribution": "王勃《送杜少府之任蜀州》",
+      "sha256": "ed7c815eff4c6015ba4ba9d26c789a2103307d7ef5d0d73b3fce07911654684f",
+      "size": 7085
+    },
+    {
+      "path": "calendar-wallpapers/verse/friends-across-distance.png",
+      "origin": "ImageGen ink illustration with Ma Shan Zheng brush inscription",
+      "dimensions": [
+        256,
+        300
+      ],
+      "id": "calendar-207",
+      "title": "海内存知己",
+      "title_en": "Friends Across the Miles",
+      "category": "verse",
+      "quotation": "海内存知己，天涯若比邻。",
+      "attribution": "王勃《送杜少府之任蜀州》",
+      "sha256": "a97a742eef4e723ec8642a045a4a9820004dbf81eae0a03305983e790957a399",
+      "size": 4891
+    },
+    {
+      "path": "full-screen/verse/among-lotus-blossoms.png",
+      "origin": "ImageGen ink illustration with Ma Shan Zheng brush inscription",
+      "dimensions": [
+        400,
+        300
+      ],
+      "id": "full-208",
+      "title": "误入藕花深处",
+      "title_en": "Among the Lotus Blossoms",
+      "category": "verse",
+      "quotation": "兴尽晚回舟，误入藕花深处。",
+      "attribution": "李清照《如梦令·常记溪亭日暮》",
+      "sha256": "096edc64f06dea23bd10e94e4d55a4e0714eca3e92a9222718c1f49c8089b7f6",
+      "size": 5954
+    },
+    {
+      "path": "calendar-wallpapers/verse/among-lotus-blossoms.png",
+      "origin": "ImageGen ink illustration with Ma Shan Zheng brush inscription",
+      "dimensions": [
+        256,
+        300
+      ],
+      "id": "calendar-208",
+      "title": "误入藕花深处",
+      "title_en": "Among the Lotus Blossoms",
+      "category": "verse",
+      "quotation": "兴尽晚回舟，误入藕花深处。",
+      "attribution": "李清照《如梦令·常记溪亭日暮》",
+      "sha256": "81268e2ced6a15c79e4bbbb20411a67df2e52094c280087bd4bdd225f314b8e4",
+      "size": 4708
+    },
+    {
+      "path": "full-screen/verse/same-moon.png",
+      "origin": "ImageGen ink illustration with Ma Shan Zheng brush inscription",
+      "dimensions": [
+        400,
+        300
+      ],
+      "id": "full-209",
+      "title": "千里共婵娟",
+      "title_en": "Together Under the Same Moon",
+      "category": "verse",
+      "quotation": "但愿人长久，千里共婵娟。",
+      "attribution": "苏轼《水调歌头·明月几时有》",
+      "sha256": "3aad637c2101ac7e7440cf4578c2a5a25f6fe4e86fab69257ae1807bc16defac",
+      "size": 5908
+    },
+    {
+      "path": "calendar-wallpapers/verse/same-moon.png",
+      "origin": "ImageGen ink illustration with Ma Shan Zheng brush inscription",
+      "dimensions": [
+        256,
+        300
+      ],
+      "id": "calendar-209",
+      "title": "千里共婵娟",
+      "title_en": "Together Under the Same Moon",
+      "category": "verse",
+      "quotation": "但愿人长久，千里共婵娟。",
+      "attribution": "苏轼《水调歌头·明月几时有》",
+      "sha256": "34fb47a572eda5f973f7f1e2cd66c797c8127209a8d484f0e643d4b7c4dd9ef1",
+      "size": 4544
+    },
+    {
+      "path": "full-screen/verse/deer-enclosure.png",
+      "origin": "ImageGen ink illustration with Ma Shan Zheng brush inscription",
+      "dimensions": [
+        400,
+        300
+      ],
+      "id": "full-210",
+      "title": "空山返照",
+      "title_en": "Sunlight in the Deep Forest",
+      "category": "verse",
+      "quotation": "返景入深林，复照青苔上。",
+      "attribution": "王维《鹿柴》",
+      "sha256": "39a2dcaa1b0e15abac089307923623482b69d6b0b7b9fee4e9d39b90ad7cc8d8",
+      "size": 7847
+    },
+    {
+      "path": "calendar-wallpapers/verse/deer-enclosure.png",
+      "origin": "ImageGen ink illustration with Ma Shan Zheng brush inscription",
+      "dimensions": [
+        256,
+        300
+      ],
+      "id": "calendar-210",
+      "title": "空山返照",
+      "title_en": "Sunlight in the Deep Forest",
+      "category": "verse",
+      "quotation": "返景入深林，复照青苔上。",
+      "attribution": "王维《鹿柴》",
+      "sha256": "eb5af796bc6b67d700d93a69d4abb8e49fed1e5d9e26506f9105aa61fa9bdfdf",
+      "size": 5169
+    },
+    {
       "path": "calendar-wallpapers/verse/bamboo.png",
       "origin": "ImageGen illustration with a Ma Shan Zheng brush inscription",
       "sha256": "ac547c670e009cc237a3b72d416620281e3d1b073ac7d3958fd1ec02ee2bf79b",

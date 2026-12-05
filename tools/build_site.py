@@ -63,10 +63,10 @@ def console_assets():
 
 def build():
     images=sorted(p.relative_to(ROOT).as_posix() for p in (ROOT/'assets/wallpapers').rglob('*') if p.is_file())
-    assert len(images)==236 and all(re.fullmatch(r'assets/wallpapers/(thumbs/[a-z0-9-]+\.webp|display/[a-z0-9-]+\.png)',p) for p in images)
+    assert len(images)==276 and all(re.fullmatch(r'assets/wallpapers/(thumbs/[a-z0-9-]+\.webp|display/[a-z0-9-]+\.png)',p) for p in images)
     generated = console_assets()
     files = ASSETS+images+['console.js']
-    assert len(files) == len(set(files)) == 354
+    assert len(files) == len(set(files)) == 394
     firmware=firmware_images()
     OUT.mkdir(parents=True, exist_ok=True)
     assert OUT.resolve().is_relative_to((ROOT / 'build').resolve())

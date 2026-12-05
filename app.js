@@ -903,7 +903,7 @@
       const node=button("",()=>chooseWallpaper(item),OMI18n.t("点击缩略图载入预览，保存后才会发送到屏幕。"));node.className="wallpaper-card";node.dataset.wallpaper=item.id;
       if(item.quotation)node.title=item.quotation+"　"+item.attribution;
       node.setAttribute("aria-pressed",String(item.id===selectedWallpaper));
-      const img=document.createElement("img");img.alt="";img.loading="lazy";img.decoding="async";img.width=item.kind==="calendar"?128:160;img.height=item.kind==="calendar"?150:120;
+      const img=document.createElement("img");img.alt="";img.loading="lazy";img.decoding="async";img.fetchPriority="low";img.width=item.kind==="calendar"?128:160;img.height=item.kind==="calendar"?150:120;
       const label=document.createElement("span");label.textContent=wallpaperLabel(item);node.append(img,label);$("library-grid").append(node);
       const thumb=item.thumbnail+(item.quotation?"?h="+item.original_sha256.slice(0,12):"");
       if(libraryObserver){img.dataset.src=thumb;libraryObserver.observe(img);}else img.src=thumb;
@@ -932,7 +932,7 @@
     const wallpapers=await loadWallpapers();
     const candidates=wallpapers.filter(p=>p.kind===purpose && !p.reference),index=candidates.findIndex(p=>p.id===selectedWallpaper);
     const item=candidates[(index+1)%candidates.length];
-    $("gallery-source").value=String(Number(source));$("save-auto").checked=true;selectTab($("tab-image"));await chooseWallpaper(item);await savePicture(true,state);
+    $("gallery-source").value=String(Number(source));$("save-auto").checked=true;$("wallpaper-library").open=false;selectTab($("tab-image"));await chooseWallpaper(item);await savePicture(true,state);
   }),"");
   bind("auto-apply",()=>locked(async()=>{
     const current=await OMRotation.read(client),photo=OMRotation.presentation(client)==="calendar";
