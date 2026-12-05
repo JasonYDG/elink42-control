@@ -321,7 +321,7 @@ const OMWallpapers = [
     "category": "verse",
     "quotation": "但愿人长久，千里共婵娟。",
     "attribution": "苏轼《水调歌头·明月几时有》",
-    "original_sha256": "3aad637c2101ac7e7440cf4578c2a5a25f6fe4e86fab69257ae1807bc16defac"
+    "original_sha256": "19d3c69f48980c5dbe0faf95c605b5af5408187c12e60703b0521e509c46a6bf"
   },
   {
     "kind": "calendar",
@@ -340,7 +340,7 @@ const OMWallpapers = [
     "category": "verse",
     "quotation": "但愿人长久，千里共婵娟。",
     "attribution": "苏轼《水调歌头·明月几时有》",
-    "original_sha256": "34fb47a572eda5f973f7f1e2cd66c797c8127209a8d484f0e643d4b7c4dd9ef1"
+    "original_sha256": "557aa19fbbcfe9466e1d51873a693d0c22bf923284af013be2589c2b364791af"
   },
   {
     "kind": "full",
