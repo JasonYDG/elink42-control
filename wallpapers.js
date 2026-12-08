@@ -55,7 +55,7 @@ const OMWallpapers = [
     "category": "verse",
     "quotation": "停车坐爱枫林晚，霜叶红于二月花。",
     "attribution": "杜牧《山行》",
-    "original_sha256": "23872d06087b77de7bdf17da6331235142f70870543dd75dd0e6a02e2426b462"
+    "original_sha256": "9ce99b6edc9c811f1bbd81ee856d112b020001e9c07235b904b89b198ef98aed"
   },
   {
     "kind": "calendar",
@@ -74,7 +74,7 @@ const OMWallpapers = [
     "category": "verse",
     "quotation": "停车坐爱枫林晚，霜叶红于二月花。",
     "attribution": "杜牧《山行》",
-    "original_sha256": "e757580c1bef589c8c9b2fd180032a4a5b8b0c1d1710ed3a8b778f4c118d3628"
+    "original_sha256": "3ff10375cc0dcb45571e95b1e31bbade9e24fe6b7c2e1f12d75a6be1bae3f1ae"
   },
   {
     "kind": "full",
@@ -131,7 +131,7 @@ const OMWallpapers = [
     "category": "verse",
     "quotation": "两岸猿声啼不住，轻舟已过万重山。",
     "attribution": "李白《早发白帝城》",
-    "original_sha256": "5551a23726f75fd53e02cb04dcc973833e99de832d107df0fc2a63ac01dcd165"
+    "original_sha256": "10b8e1be616b6ecba5be60e0764b46cb1333044be7a2b01a2d2539430423904c"
   },
   {
     "kind": "calendar",
@@ -150,7 +150,7 @@ const OMWallpapers = [
     "category": "verse",
     "quotation": "两岸猿声啼不住，轻舟已过万重山。",
     "attribution": "李白《早发白帝城》",
-    "original_sha256": "908f441123e8e8e21c86e5feb93fb606730617b89a40e92d907a9209df5c5a5d"
+    "original_sha256": "fdc986cc4b275880ea100c49f27b0e193655b29f8bdf1d0831363f359bcf9bf7"
   },
   {
     "kind": "full",
@@ -245,7 +245,7 @@ const OMWallpapers = [
     "category": "verse",
     "quotation": "海内存知己，天涯若比邻。",
     "attribution": "王勃《送杜少府之任蜀州》",
-    "original_sha256": "ed7c815eff4c6015ba4ba9d26c789a2103307d7ef5d0d73b3fce07911654684f"
+    "original_sha256": "8afbb6b489ad7da55c716c53fb9354bdb696691c870e69c9dd3e18cb9b243983"
   },
   {
     "kind": "calendar",
@@ -264,7 +264,7 @@ const OMWallpapers = [
     "category": "verse",
     "quotation": "海内存知己，天涯若比邻。",
     "attribution": "王勃《送杜少府之任蜀州》",
-    "original_sha256": "a97a742eef4e723ec8642a045a4a9820004dbf81eae0a03305983e790957a399"
+    "original_sha256": "f3321d3d5809ecc0ebdb9eed46c073bf567e1d5fc060014ec2d04e14e30b077f"
   },
   {
     "kind": "full",
@@ -283,7 +283,7 @@ const OMWallpapers = [
     "category": "verse",
     "quotation": "兴尽晚回舟，误入藕花深处。",
     "attribution": "李清照《如梦令·常记溪亭日暮》",
-    "original_sha256": "096edc64f06dea23bd10e94e4d55a4e0714eca3e92a9222718c1f49c8089b7f6"
+    "original_sha256": "bb256ebe08abe68c226936af051dff52f4abc7b9109450f04fbd647edb961b88"
   },
   {
     "kind": "calendar",
@@ -302,7 +302,7 @@ const OMWallpapers = [
     "category": "verse",
     "quotation": "兴尽晚回舟，误入藕花深处。",
     "attribution": "李清照《如梦令·常记溪亭日暮》",
-    "original_sha256": "81268e2ced6a15c79e4bbbb20411a67df2e52094c280087bd4bdd225f314b8e4"
+    "original_sha256": "538850be42b7cac80d1756fd5361db353dca9625e11f77dcb3aafd2d3148a6e1"
   },
   {
     "kind": "full",
@@ -359,7 +359,7 @@ const OMWallpapers = [
     "category": "verse",
     "quotation": "返景入深林，复照青苔上。",
     "attribution": "王维《鹿柴》",
-    "original_sha256": "39a2dcaa1b0e15abac089307923623482b69d6b0b7b9fee4e9d39b90ad7cc8d8"
+    "original_sha256": "caf9d5e8406553178ddc11334c2eac96ff3eb05ad5c806e11807dd979538633d"
   },
   {
     "kind": "calendar",
@@ -378,7 +378,26 @@ const OMWallpapers = [
     "category": "verse",
     "quotation": "返景入深林，复照青苔上。",
     "attribution": "王维《鹿柴》",
-    "original_sha256": "eb5af796bc6b67d700d93a69d4abb8e49fed1e5d9e26506f9105aa61fa9bdfdf"
+    "original_sha256": "4337985213449742f08d813826f10f3a08f66c3fd28c47dc56969d7bbf19ea6f"
+  },
+  {
+    "id": "full-110",
+    "kind": "full",
+    "code": "bamboo",
+    "title": "竹桥侠客",
+    "title_en": "Knight at the Bamboo Bridge",
+    "category": "verse",
+    "quotation": "事了拂衣去，深藏身与名。",
+    "attribution": "李白《侠客行》",
+    "month": null,
+    "term": null,
+    "holiday": null,
+    "reference": false,
+    "thumbnail": "assets/wallpapers/thumbs/full-110.webp",
+    "image": "assets/wallpapers/display/full-110.png",
+    "width": 400,
+    "height": 300,
+    "original_sha256": "18dd06452ce0d616bb20763c7b5a231e27d93beca155d4fb01dd5fba5a2595ca"
   },
   {
     "id": "calendar-110",
@@ -395,9 +414,9 @@ const OMWallpapers = [
     "reference": false,
     "thumbnail": "assets/wallpapers/thumbs/calendar-110.webp",
     "image": "assets/wallpapers/display/calendar-110.png",
-    "width": 512,
-    "height": 600,
-    "original_sha256": "ac547c670e009cc237a3b72d416620281e3d1b073ac7d3958fd1ec02ee2bf79b"
+    "width": 256,
+    "height": 300,
+    "original_sha256": "69d577b8e2d2ba9423f03a00d29348e84e948c73ded79a823f1da2df5509dd05"
   },
   {
     "id": "calendar-111",
