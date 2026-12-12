@@ -9,6 +9,22 @@ const OMProtocol = (() => {
   const ONMICRO_DFU_SERVICE = "000001bf-5f00-0000-0000-4f4d2d4f5441";
   const sdkBoard = board => board?.id === 1 && board.name === SDK_MARKER;
   const independentBoard = board => board?.id === 1 && [MARKER, "BOARD_ZKOTA", OTA_MARKER, SDK_MARKER].includes(board.name);
+  // BOARD_ELSDK describes the protocol. Model 2 is a pixel format shared
+  // by OM6626 and XL3N. Match the fixed part of el_config, never a MAC.
+  function hardware(board, config) {
+    const raw = config?.raw, model = config?.model;
+    const matches = pins => raw?.length === 15 && pins.every((v,i) => raw[i] === v);
+    if (sdkBoard(board) && model === 2 && matches([14,13,12,31,28,1,255,2,255,255,15]))
+      return {kind:"xl3n", controller:"Telink B85 (XL3N)", panel:OMI18n.t("UC8276 兼容")};
+    if (independentBoard(board) && [2,5].includes(model) &&
+        (!sdkBoard(board) || matches([21,15,22,20,16,3,255,model,255,17,7])))
+      return {kind:"om6626", controller:"OM6626B", panel:model === 5 ? "JD79668" : "SSD1619"};
+    return {kind:"unknown", controller:OMI18n.t("主控待确认"), panel:""};
+  }
+  function panelLabel(hw, model) {
+    const colors = OMI18n.t(model === 5 ? "四色" : "黑白红");
+    return hw.panel ? hw.panel + " · " + colors : colors;
+  }
   function sdkDeviceName(revision, model, mac) {
     const hex = mac.replaceAll(":", "").toUpperCase();
     const suffix = revision >= 35 ? hex.slice(-6) : (model === 5 ? "4C" : "3C") + hex.slice(-4);
@@ -196,6 +212,6 @@ const OMProtocol = (() => {
     if (style >= 9) return 22;
     return style === 5 ? 8 : 7;
   }
-  return {calendarStyle, calendarStyleRevision, SERVICE, CONTROL, MARKER, OTA_MARKER, SDK_MARKER, ONMICRO_DFU_SERVICE, sdkBoard, sdkDeviceName, independentBoard, WIDTH, HEIGHT, PLANE_BYTES, FOUR_COLORS, text, board, config, time, led,
+  return {calendarStyle, calendarStyleRevision, SERVICE, CONTROL, MARKER, OTA_MARKER, SDK_MARKER, ONMICRO_DFU_SERVICE, sdkBoard, hardware, panelLabel, sdkDeviceName, independentBoard, WIDTH, HEIGHT, PLANE_BYTES, FOUR_COLORS, text, board, config, time, led,
     planes, rgba, integer, crc16, remarkBytes, remarkText, storage, storageLayout, metadata, imageBytes, rotation, holidays};
 })();

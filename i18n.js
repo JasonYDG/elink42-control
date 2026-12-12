@@ -1,5 +1,11 @@
 "use strict";
 const OMTranslations = {
+  "UC8276 兼容": "UC8276 compatible",
+  "主控待确认": "Unidentified controller",
+  "四色": "four colors",
+  "黑白红": "black/white/red",
+  "XL3N 当前固件仅支持 BDT 有线刷写，不能使用 OM6626 升级包。": "This XL3N firmware requires a wired BDT update. OM6626 update files are incompatible.",
+  "尚未确认主控型号，已停用 OM6626 升级。": "Controller not identified. OM6626 updates are disabled.",
   "预览倍率":"Preview zoom",
   "自动换日使用设备时钟。":"Automatic date changes follow the device clock.",
   "SDK 30 已撤回，请选择 SDK 31 或后续版本。": "SDK 30 has been withdrawn. Select SDK 31 or later.",

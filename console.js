@@ -99,6 +99,22 @@ const OMProtocol = (() => {
   const ONMICRO_DFU_SERVICE = "000001bf-5f00-0000-0000-4f4d2d4f5441";
   const sdkBoard = board => board?.id === 1 && board.name === SDK_MARKER;
   const independentBoard = board => board?.id === 1 && [MARKER, "BOARD_ZKOTA", OTA_MARKER, SDK_MARKER].includes(board.name);
+  // BOARD_ELSDK describes the protocol. Model 2 is a pixel format shared
+  // by OM6626 and XL3N. Match the fixed part of el_config, never a MAC.
+  function hardware(board, config) {
+    const raw = config?.raw, model = config?.model;
+    const matches = pins => raw?.length === 15 && pins.every((v,i) => raw[i] === v);
+    if (sdkBoard(board) && model === 2 && matches([14,13,12,31,28,1,255,2,255,255,15]))
+      return {kind:"xl3n", controller:"Telink B85 (XL3N)", panel:OMI18n.t("UC8276 兼容")};
+    if (independentBoard(board) && [2,5].includes(model) &&
+        (!sdkBoard(board) || matches([21,15,22,20,16,3,255,model,255,17,7])))
+      return {kind:"om6626", controller:"OM6626B", panel:model === 5 ? "JD79668" : "SSD1619"};
+    return {kind:"unknown", controller:OMI18n.t("主控待确认"), panel:""};
+  }
+  function panelLabel(hw, model) {
+    const colors = OMI18n.t(model === 5 ? "四色" : "黑白红");
+    return hw.panel ? hw.panel + " · " + colors : colors;
+  }
   function sdkDeviceName(revision, model, mac) {
     const hex = mac.replaceAll(":", "").toUpperCase();
     const suffix = revision >= 35 ? hex.slice(-6) : (model === 5 ? "4C" : "3C") + hex.slice(-4);
@@ -286,7 +302,7 @@ const OMProtocol = (() => {
     if (style >= 9) return 22;
     return style === 5 ? 8 : 7;
   }
-  return {calendarStyle, calendarStyleRevision, SERVICE, CONTROL, MARKER, OTA_MARKER, SDK_MARKER, ONMICRO_DFU_SERVICE, sdkBoard, sdkDeviceName, independentBoard, WIDTH, HEIGHT, PLANE_BYTES, FOUR_COLORS, text, board, config, time, led,
+  return {calendarStyle, calendarStyleRevision, SERVICE, CONTROL, MARKER, OTA_MARKER, SDK_MARKER, ONMICRO_DFU_SERVICE, sdkBoard, hardware, panelLabel, sdkDeviceName, independentBoard, WIDTH, HEIGHT, PLANE_BYTES, FOUR_COLORS, text, board, config, time, led,
     planes, rgba, integer, crc16, remarkBytes, remarkText, storage, storageLayout, metadata, imageBytes, rotation, holidays};
 })();
 
@@ -467,8 +483,9 @@ class OMClient {
     if (this.refreshStatus) await this.readCalendar();
     if (this.connectCancelled || !this.device.gatt.connected) throw Error(OMI18n.t("连接已断开"));
     this.ready = true;
-    this.log(OMI18n.t("已连接 ") + (this.device.name || this.device.id) + OMI18n.t(" · Web 固件 / ") +
-      (this.config.model === 5 ? OMI18n.t("JD79668 四色") : OMI18n.t("SSD1619 三色")));
+    const hw = OMProtocol.hardware(this.board, this.config);
+    this.log(OMI18n.t("已连接 ") + (this.device.name || this.device.id) + " · " +
+      hw.controller + " · " + OMProtocol.panelLabel(hw, this.config.model));
   }
   armIdleDisconnect() {
     clearTimeout(this.idleTimer);
@@ -1733,7 +1750,8 @@ const OMSdkOTA=(()=>{
     if(crc32(image)!==crc || digest.some((b,i)=>b!==bytes[28+i]))throw failure("升级包内容校验失败，没有向设备写入。");
     return {model,revision,size,crc,header:bytes.slice(0,64),image,sha256:Array.from(digest,b=>b.toString(16).padStart(2,"0")).join("")};
   }
-  function supported(client){return OMProtocol.sdkBoard(client.board) && !!(client.sdkCapabilities&8);}
+  function supported(client){return OMProtocol.sdkBoard(client.board) && !!(client.sdkCapabilities&8) &&
+    OMProtocol.hardware(client.board,client.config).kind !== "xl3n";}
   const minimumMillivolts=revision=>revision>=19?2800:2900;
   function requireVoltage(mv,revision){
     if(!mv)throw failure("未能读取有效电压，没有开始升级。请检查供电后重新读取设备信息。");
@@ -3913,6 +3931,10 @@ const OMScreen = (() => {
   function update() {
     $("preview-model").disabled=client.ready || client.busy || uiBusy;
     const sdkView=sdkOnly || OMProtocol.sdkBoard(client.board);
+    const hw = client.ready ? OMProtocol.hardware(client.board, client.config) : null;
+    const xl3n = hw?.kind === "xl3n";
+    const unknownSdk = client.ready && sdkView && hw.kind === "unknown";
+    const blockOmUpdate = xl3n || unknownSdk;
     for(const id of ["calendar-language","photo-language"]){
       const english=$(id).querySelector?.('option[value="en"]');
       if(english)english.disabled=client.ready && !(client.sdkRevision>=6);
@@ -3920,11 +3942,16 @@ const OMScreen = (() => {
     if($("sdk-ota-panel")){
       const secure=typeof SecureUpdate!=="undefined" && SecureUpdate.supported(client);
       const sdkSupported=typeof OMSdkOTA!=="undefined" && OMSdkOTA.supported(client);
-      const ready=client.ready && (secure || sdkSupported) && !client.busy && !uiBusy && !schedulerRunning;
+      const ready=client.ready && !blockOmUpdate && (secure || sdkSupported) && !client.busy && !uiBusy && !schedulerRunning;
       const revision=Number($("sdk-ota-panel").dataset.revision);
       const model=client.ready && client.config?.model;
       const panel=model===2?"SSD1619":model===5?"JD79668":"";
-      $("sdk-ota-panel").hidden=!sdkView;$("legacy-ota-content").hidden=sdkView;
+      $("sdk-ota-panel").hidden=!sdkView || blockOmUpdate;
+      $("legacy-ota-content").hidden=sdkView;
+      $("board-update-note").hidden=!blockOmUpdate;
+      $("board-update-note").textContent=!blockOmUpdate ? "" : OMI18n.t(xl3n ?
+        "XL3N 当前固件仅支持 BDT 有线刷写，不能使用 OM6626 升级包。" :
+        "尚未确认主控型号，已停用 OM6626 升级。");
       $("sdk-ota-bundled").disabled=!ready || !panel || !Number.isInteger(client.sdkRevision) || client.sdkRevision>revision;
       const label=client.ready && client.sdkRevision>revision?"设备版本高于内置包":!secure && client.ready && client.sdkRevision===revision?"重新刷入内置":"刷入内置";
       const firmwareLabel=secure?"安全 OTA "+$("sdk-ota-panel").dataset.secureRevision:"SDK "+revision;
@@ -3936,7 +3963,7 @@ const OMScreen = (() => {
         !!sdkPackage.secure!==secure || !$("sdk-ota-consent").checked;
       $("sdk-ota-abort").disabled=!ready || secure;
       $("sdk-ota-inspect").disabled=!ready;
-      $("sdk-ota-file").disabled=$("sdk-ota-consent").disabled=uiBusy || client.busy || schedulerRunning;
+      $("sdk-ota-file").disabled=$("sdk-ota-consent").disabled=blockOmUpdate || uiBusy || client.busy || schedulerRunning;
     }
     const busy = client.busy || uiBusy || schedulerRunning, ready = client.ready && !busy;
     for(const name of Object.keys(sectionViews))$("nav-"+name).disabled=busy;
@@ -4030,7 +4057,7 @@ const OMScreen = (() => {
     $("rotation-save").disabled = !ready || !gallery || gallery.external !== external();
     $("connection-state").textContent = busy ? OMI18n.t("操作中") : client.ready ? OMI18n.t("已连接") : OMI18n.t("未连接");
     $("connection-state").classList.toggle("online", client.ready);
-    $("device-name").textContent = client.ready ? connectedName() || OMI18n.t("OM6626 屏幕") : OMI18n.t("连接一台屏幕开始");
+    $("device-name").textContent = client.ready ? connectedName() || hw.controller : OMI18n.t("连接一台屏幕开始");
     $("device-id").textContent = client.ready ? client.device.id : "—";
     const info = client.ready ? client.deviceInfo : null;
     try {
@@ -4048,9 +4075,16 @@ const OMScreen = (() => {
     for (const id of ["device-info-refresh", "device-home"]) $(id).disabled = !ready || !client.deviceInfoSupported || client.otaActive;
     $("firmware-state").textContent = client.ready && OMProtocol.sdkBoard(client.board) ? `SDK ${client.sdkRevision}` : client.ready && client.firmwareRevision ? `v${client.firmwareRevision}` +
       OMI18n.t(" · 网页内置 v") + bundledFirmwareRevision + (client.firmwareRevision < bundledFirmwareRevision ? OMI18n.t(" · 发现内置更新") : "") : OMI18n.t("待核对");
-    $("screen-model").textContent = client.ready ? client.config.model === 5 ? OMI18n.t("JD79668 · 四色") : OMI18n.t("SSD1619 · 黑白红") : OMI18n.t("三色 / 四色 · 连接后识别");
+    $("controller-model").textContent = hw?.controller || OMI18n.t("连接后识别");
+    $("screen-model").textContent = hw ? OMProtocol.panelLabel(hw, client.config.model) : OMI18n.t("三色 / 四色 · 连接后识别");
+    for (const option of $("preview-model").options || []) {
+      const current = hw && Number(option.value) === client.config.model;
+      option.textContent = current ? $("screen-model").textContent : OMI18n.t(option.dataset.i18n);
+    }
     $("device-summary").hidden = !client.ready;
-    $("device-summary").textContent = client.ready ? `OM6626B · ${$("screen-model").textContent.split(" · ")[0]} · ${$("firmware-state").textContent.split(" · ")[0]} · ${info?.millivolts == null ? OMI18n.t("电压尚未读出") : $("device-voltage").textContent}` : "";
+    $("device-summary").textContent = hw ? [hw.controller, hw.panel || $("screen-model").textContent,
+      $("firmware-state").textContent.split(" · ")[0],
+      info?.millivolts == null ? OMI18n.t("电压尚未读出") : $("device-voltage").textContent].join(" · ") : "";
     $("device-summary").classList.toggle("low-voltage", info?.millivolts != null && info.millivolts < 2800);
     $("mtu-state").textContent = OMI18n.msg`${client.reportedPayload || 20} B ATT / ${client.payload} B 当前发送`;
     $("clock-capability").textContent = client.ready && OMProtocol.sdkBoard(client.board) ? OMI18n.t("独立固件的三色和四色时钟均使用全刷，请先确认接受频繁刷新。") : client.ready ? client.config.model === 5 ?
@@ -4310,7 +4344,7 @@ const OMScreen = (() => {
     if (stayOnOTA) selectTab($("tab-ota"));
     change(data => {
       const saved = data.devices.find(d => d.id === client.device.id);
-      const name = connectedName() || "OM6626";
+      const name = connectedName() || OMProtocol.hardware(client.board, client.config).controller;
       if (saved) saved.name = name;
       else data.devices.push({id: client.device.id, name});
     });
@@ -4365,6 +4399,7 @@ const OMScreen = (() => {
     },""));
     $("sdk-ota-consent").addEventListener("change",update);
     async function flashSdk(bundled){
+      if(OMProtocol.hardware(client.board,client.config).kind!=="om6626")return;
       const device=client.device, model=client.config?.model;
       const secure=typeof SecureUpdate!=="undefined" && SecureUpdate.supported(client);
       if(uiBusy || client.busy || schedulerRunning || !client.ready ||

@@ -174,8 +174,9 @@ class OMClient {
     if (this.refreshStatus) await this.readCalendar();
     if (this.connectCancelled || !this.device.gatt.connected) throw Error(OMI18n.t("连接已断开"));
     this.ready = true;
-    this.log(OMI18n.t("已连接 ") + (this.device.name || this.device.id) + OMI18n.t(" · Web 固件 / ") +
-      (this.config.model === 5 ? OMI18n.t("JD79668 四色") : OMI18n.t("SSD1619 三色")));
+    const hw = OMProtocol.hardware(this.board, this.config);
+    this.log(OMI18n.t("已连接 ") + (this.device.name || this.device.id) + " · " +
+      hw.controller + " · " + OMProtocol.panelLabel(hw, this.config.model));
   }
   armIdleDisconnect() {
     clearTimeout(this.idleTimer);
