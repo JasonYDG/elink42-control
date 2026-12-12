@@ -38,7 +38,7 @@ function ui(model=5,ota=false,language="zh",international=true,initial={}){
   function emit(bytes){control.value=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);notify({target:control});}
   function meta(slot,ext){const b=new Uint8Array(18),v=new DataView(b.buffer);b.set([ext?0x74:0x49,slot]);
     if(stored[slot]){b.set([1,model===5?3:2,0x90,1,0x2c,1],2);v.setUint32(8,30000,true);v.setUint16(12,stored[slot],true);}return b;}
-  const control={addEventListener(k,f){notify=f;},removeEventListener(){},async startNotifications(){const c=new Uint8Array(15);c[7]=model;c[11]=1;emit(c);},
+  const control={addEventListener(k,f){notify=f;},removeEventListener(){},async startNotifications(){const c=new Uint8Array(15);c.set(initial.pins || [21,15,22,20,16,3,255,model,255,17,7]);c[11]=1;emit(c);},
     async writeValueWithResponse(bytes){packets.push(bytes.slice());const op=bytes[0];
       if(op===0x23 && bytes[1]<=1)calendarOption=bytes[1];
       if(op===0x20){calendarMode=bytes[6];if(calendarMode!==1)offlineFrequency=0;}
@@ -52,7 +52,7 @@ function ui(model=5,ota=false,language="zh",international=true,initial={}){
       if(op===0x24 && bytes.length===1){emit(Uint8Array.of(0x55,calendarOption));return;}
       if(op===0x24 && bytes.length===3 && bytes[1]===0x49 && international){emit(Uint8Array.of(0x55,calendarOption,0x49));return;}
       if(op===0)emit(Uint8Array.of(0x42,1,...text(initial.sdkRevision?"BOARD_ELSDK":ota?"BOARD_ELINK":"BOARD_ZKWEB")));
-      if(op===0x24 && bytes[1]===0x53 && initial.sdkRevision){emit(Uint8Array.of(0x5B,bytes[2],1,initial.sdkRevision,1,0,model,0));return;}
+      if(op===0x24 && bytes[1]===0x53 && initial.sdkRevision){emit(Uint8Array.of(0x5B,bytes[2],1,initial.sdkRevision,initial.caps??1,0,model,0));return;}
       if(op===1 || op===0x25){if(initial.displaceForRotation && calendarMode===1)photoSlot=5;emit(text("mtu=180"));emit(text("t=123"));}
       if([5,6,0x20,0x24,0x25,0x26,0x27,0x45,0x50].includes(op))emit(Uint8Array.of(0x51,op,bytes.at(-1),initial.displayFailure && [0x45,0x50].includes(op)?0xA8:0xA0));
       if(op===0x46||op===0x51){const b=new Uint8Array(36),v=new DataView(b.buffer);b[0]=op===0x46?0x53:0x73;b.set(text("EIMG"),2);
@@ -196,6 +196,50 @@ for(const model of [2,5])test(`UI ${model}: v32 reads real MAC and two-decimal v
  await u.click('disconnect');assert.equal(u.get('device-mac').textContent,'—');assert.equal(u.get('device-voltage').textContent,'—');
  assert.equal(u.get('device-summary').hidden,true);assert.equal(u.get('device-summary').textContent,'');
 });
+for (const [model,panel] of [[2,"SSD1619"],[5,"JD79668"]]) test("SDK43 OM6626 keeps its own controller, panel and upgrade route "+model,async()=>{
+  const u=ui(model,false,"zh",true,{sdkRevision:43,caps:9,voltage:2920});
+  await u.click("connect");
+  assert.equal(u.get("controller-model").textContent,"OM6626B");
+  assert.equal(u.get("device-summary").textContent,"OM6626B · "+panel+" · SDK 43 · 2.92 V");
+  assert.equal(u.get("board-update-note").hidden,true);
+  assert.equal(u.get("sdk-ota-panel").hidden,false);
+  assert.equal(u.get("sdk-ota-inspect").disabled,false);
+});
+
+for(const lang of ["zh","en"]) test("SDK43 XL3N identifies the board independently of its name and disables OM OTA "+lang,async()=>{
+  const settings={sdkRevision:43,voltage:2920,pins:[14,13,12,31,28,1,255,2,255,255,15]};
+  const u=ui(2,false,lang,true,settings);
+  await u.click("connect");
+  assert.equal(u.get("controller-model").textContent,"Telink B85 (XL3N)");
+  assert.match(u.get("device-summary").textContent,/Telink B85 \(XL3N\) · UC8276 (兼容|compatible) · SDK 43 · 2\.92 V/);
+  assert.match(u.get("screen-model").textContent,/UC8276/);
+  assert.doesNotMatch(u.get("log").textContent,/SSD1619/);
+  assert.equal(u.get("board-update-note").hidden,false);
+  assert.match(u.get("board-update-note").textContent,/BDT/);
+  for (const id of ["sdk-ota-panel","legacy-ota-content"]) assert.equal(u.get(id).hidden,true);
+  for (const id of ["sdk-ota-file","sdk-ota-inspect","sdk-ota-bundled","sdk-ota-start"]) assert.equal(u.get(id).disabled,true);
+  await u.click("sdk-ota-bundled");
+  assert.equal(u.fetchCount(),0);
+  assert.ok(!u.packets.some(p=>p[0]>=0x60 && p[0]<=0x65));
+  await u.click("disconnect");
+  assert.equal(u.get("device-summary").textContent,"");
+  assert.doesNotMatch(u.get("controller-model").textContent,/B85/);
+  settings.pins=null;settings.caps=9;
+  await u.click("connect");
+  assert.match(u.get("device-summary").textContent,/OM6626B · SSD1619/);
+  assert.equal(u.get("board-update-note").hidden,true);
+  assert.equal(u.get("sdk-ota-inspect").disabled,false);
+});
+
+test("Unknown SDK43 wiring never inherits a controller from its name or panel code",async()=>{
+  const u=ui(2,false,"zh",true,{sdkRevision:43,caps:9,pins:[14,13,12,31,28,1,255,2,255,255,16]});
+  u.device.name="ELINK42-H5FFFF";
+  await u.click("connect");
+  assert.match(u.get("device-summary").textContent,/主控待确认 · 黑白红/);
+  assert.equal(u.get("sdk-ota-panel").hidden,true);
+  assert.equal(u.get("sdk-ota-bundled").disabled,true);
+});
+
 test('SDK 15 keeps its actual version and battery visible across stock and settings pages',async()=>{
  const u=ui(5,false,'zh',true,{sdkRevision:15,voltage:2930});await u.click('connect');
  assert.equal(u.get('device-summary').hidden,false);assert.match(u.get('device-summary').textContent,/OM6626B.*JD79668.*SDK 15.*2.93 V/);

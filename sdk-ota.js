@@ -21,7 +21,8 @@ const OMSdkOTA=(()=>{
     if(crc32(image)!==crc || digest.some((b,i)=>b!==bytes[28+i]))throw failure("升级包内容校验失败，没有向设备写入。");
     return {model,revision,size,crc,header:bytes.slice(0,64),image,sha256:Array.from(digest,b=>b.toString(16).padStart(2,"0")).join("")};
   }
-  function supported(client){return OMProtocol.sdkBoard(client.board) && !!(client.sdkCapabilities&8);}
+  function supported(client){return OMProtocol.sdkBoard(client.board) && !!(client.sdkCapabilities&8) &&
+    OMProtocol.hardware(client.board,client.config).kind !== "xl3n";}
   const minimumMillivolts=revision=>revision>=19?2800:2900;
   function requireVoltage(mv,revision){
     if(!mv)throw failure("未能读取有效电压，没有开始升级。请检查供电后重新读取设备信息。");
