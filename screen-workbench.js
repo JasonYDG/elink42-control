@@ -113,7 +113,7 @@ const OMScreen = (() => {
     $("photo-country").value=String(p.country);$("photo-language").value=p.language;
     $("sdk-month-style").value=String(p.style);$("calendar-date").value=previewDate;$("school-view").value=p.content==="day"?"day":"week";$("school-page").value=String(p.page+1);
     setReminderFields(reminders(p));
-    $("gallery-source").value=$("photo-source").value=String(p.source);$("photo-fit").value=p.fit;$("auto-frequency").value=String(p.frequency);
+    $("gallery-source").value=$("photo-source").value=String(p.source);$("photo-fit").value=p.fit; // Rotation follows the connected device and explicit user choices only.
     $("calendar-date").disabled=p.update==="auto" && p.content!=="calendar";
     if(p.slot!==255 && !Array.from($("photo-slot").options||[]).some(o=>o.value===String(p.slot))){const o=document.createElement("option");o.value=String(p.slot);o.textContent="位置 "+p.slot;$("photo-slot").append(o);}
     $("photo-slot").value=p.slot===255?"":String(p.slot);
@@ -137,10 +137,10 @@ const OMScreen = (() => {
     $("screen-update-field").hidden=p.content==="calendar" || p.content==="stock";
     $("screen-update").disabled=!!state.busy || $("screen-update-field").hidden;
     $("calendar-date").disabled=!!state.busy || (p.update==="auto" && p.content!=="calendar");
-    $("screen-update-note").textContent=p.update==="snapshot"?"将原样发送上方400×300画面，日期不会自行变化。":p.content==="calendar"&&p.style>=9&&state.ready&&!(state.revision>=requiredSDK)?"此款离线日历需要 SDK "+requiredSDK+"，请先升级固件。":p.content==="reminder"&&state.ready&&!state.reminder?"红底大字离线提醒需要 SDK 38。升级后可按设备时钟自动更新。": ["day","week"].includes(p.content)&&state.ready&&!state.school?"当前固件请使用“当前画面”；升级 SDK 16 后可关闭网页自动换日。":"应用后由设备时钟离线更新，可关闭网页、断开蓝牙。需持续供电；重启后重新校时启用。";
+    $("screen-update-note").textContent=OMI18n.t(p.update==="snapshot"?"将原样发送上方400×300画面，日期不会自行变化。":p.content==="calendar"&&p.style>=9&&state.ready&&!(state.revision>=requiredSDK)?"此款离线日历需要 SDK "+requiredSDK+"，请先升级固件。":p.content==="reminder"&&state.ready&&!state.reminder?"红底大字离线提醒需要 SDK 38。升级后可按设备时钟自动更新。": ["day","week"].includes(p.content)&&state.ready&&!state.school?"当前固件请选择“只发送静态画面”。升级到 SDK 16 后可离线换日。":"应用后由设备时钟离线更新，可关闭网页、断开蓝牙。需持续供电；重启后重新校时启用。");
     if(p.content==="calendar" && state.regional && p.update==="auto" && state.ready && !state.regionSupported)
       $("screen-update-note").textContent="此地区方案离线换日需要 SDK "+state.regionRevision+"，可在设置中升级。";
-    $("screen-device-state").textContent=!state.ready?"设备未连接 · 预览是网页方案":state.runtime?.bootId&&saved?.bootId&&state.runtime.bootId!==saved.bootId?"设备已重新启动 · 网页方案保留，点击恢复":same?"设备已连接 · 最近一次应用已确认":"设备已连接 · 当前网页修改尚未发送";
+    $("screen-device-state").textContent=OMI18n.t(!state.ready?"设备未连接 · 预览是网页方案":state.runtime?.bootId&&saved?.bootId&&state.runtime.bootId!==saved.bootId?"设备已重新启动 · 网页方案保留，点击恢复":same?"设备已连接 · 最近一次应用已确认":"设备已连接 · 当前网页修改尚未发送");
   }
   function device(state){last=state;if(hooks)status();}
   function contextChanged(tab){

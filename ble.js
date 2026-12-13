@@ -1,5 +1,9 @@
 "use strict";
 class OMClient {
+  // Only addressable photo slots count. Current occupancy does not change the policy.
+  static singlePhotoOnly(state){
+    return !!state && state.availableSlots.filter(slot=>slot<state.photoCount).length<=3;
+  }
   constructor(update = () => {}, log = () => {}, keepConnection = () => false, idleDisconnected = () => {}) {
     this.update = update;
     this.log = log;
@@ -400,7 +404,9 @@ class OMClient {
       if (!Number.isInteger(size) || size < 20 || size > 512) throw Error(OMI18n.t("设备返回的传输大小无效"));
       this.payload = Math.min(size, this.transferPayload || 244);
       this.reportedPayload = size;
-      this.log(OMI18n.t("原屏型初始化完成，设备回执 ") + OMProtocol.text(await initialized.promise));
+      const clock=OMProtocol.text(await initialized.promise);
+      this.deviceEpoch=/^t=\d+$/.test(clock)?Number(clock.slice(2)):null;
+      this.log(OMI18n.t("原屏型初始化完成，设备回执 ") + clock);
       await this.waitForDisplay(true);
     } catch (error) { initialized.cancel(error); mtu.cancel(error); throw error; }
   }
@@ -542,7 +548,10 @@ class OMClient {
   }
   async gallery(external = false) {
     return this.operation(async () => {
-      await this.initialize();
+      // SDK43 can read metadata and the negotiated MTU without powering the panel.
+      if(OMProtocol.sdkBoard(this.board) && (this.sdkCapabilities&4096)){
+        await this.waitForDisplay();await this.ensureTransferCapacity();
+      } else await this.initialize();
       const state = await this.storageState(external), slots = [];
       for (let slot = 0; slot < state.count; slot++) {
         const row = await this.slotMetadata(slot, external);
@@ -689,6 +698,7 @@ class OMClient {
     return this.operation(async () => {
       if (mode) this.requireRefreshStatus();
       await this.initialize(); const state = await this.storageState(external);
+      if(mode && OMClient.singlePhotoOnly(state))throw Error(OMI18n.t("可用照片槽不超过 3 个，仅支持单图。"));
       const packet = OMProtocol.rotation(mode, interval, days, state.count, external);
       if (mode) {
         const required = mode === 2 ? [...new Set(days.filter(s => s !== 255))] : [...Array(state.photoCount).keys()];
