@@ -43,13 +43,13 @@ function ui(model=5,ota=false,language="zh",international=true,initial={}){
   const control={addEventListener(k,f){notify=f;},removeEventListener(){},async startNotifications(){const c=new Uint8Array(15);c.set(initial.pins || [21,15,22,20,16,3,255,model,255,17,7]);c[11]=1;emit(c);},
     async writeValueWithResponse(bytes){packets.push(bytes.slice());const op=bytes[0];
       if(op===0x23 && bytes[1]<=1)calendarOption=bytes[1];
-      if(op===0x20){calendarMode=bytes[6];if(calendarMode!==1)offlineFrequency=0;}
+      if(op===0x20){calendarMode=bytes[6];if(!initial.sdkRevision && calendarMode!==1)offlineFrequency=0;}
       if(op===0x56){photoSlot=bytes[1];photoSource=bytes[2];if(initial.nativeSelection && calendarMode===1)selectionBusy=true;}
       if(op===0x26 && selectionBusy)return; // Native GATT rejects mutations while the unacknowledged 0x56 refresh is busy.
       if(op===0x24 && bytes[1]===0x44){const mv=initial.voltage??2901;emit(Uint8Array.of(0x59,bytes[2],initial.infoModel??model,initial.adcError??0,mv&255,mv>>8,0x2b,0x97,0xc4,0xb3,0xa2,0xd1));return;}
       if(op===0x27){calendarMode=0;photoSlot=255;offlineFrequency=0;}
       if(op===0x24 && bytes[1]===0x49 && bytes[2]===0x52){emit(Uint8Array.of(0x58,photoSource,offlineFrequency,photoSlot,Number(offlinePhoto),Number(!!offlineFrequency && calendarMode===1)));return;}
-      if(op===0x26){offlineFrequency=bytes[1];offlinePhoto=!!bytes[2];if(offlineFrequency)calendarMode=1;}
+      if(op===0x26){offlineFrequency=bytes[1];offlinePhoto=!!bytes[2];if(offlineFrequency){calendarMode=1;calendarOption=(calendarOption&6)|bytes[2];}}
       if(op===0x24 && bytes[1]===0x4A && international){if(bytes.length===5 && calendarMode===0){calendarCountry=bytes[2];calendarOption=bytes[3];}emit(Uint8Array.of(0x55,calendarOption,0x4A,calendarCountry,calendarMode,photoSlot,photoSource));return;}
       if(op===0x24 && bytes.length===1){emit(Uint8Array.of(0x55,calendarOption));return;}
       if(op===0x24 && bytes.length===3 && bytes[1]===0x49 && international){emit(Uint8Array.of(0x55,calendarOption,0x49));return;}
@@ -58,6 +58,13 @@ function ui(model=5,ota=false,language="zh",international=true,initial={}){
       if(op===0x24&&bytes[1]===0x54&&initial.sdkRevision){
         const b=new Uint8Array(18);b.set([0x5e,bytes[2],initial.sdkRevision,model,1]);b[14]=calendarMode;b[15]=calendarOption;emit(b);return;
       }
+      if(op===0x24 && bytes[1]===0x50 && initial.formats){
+        const id=bytes.length===5?bytes[3]:photoSlot,seq=bytes.length===5?bytes[4]:bytes[2];
+        const record=initial.formats[id]||0,crc=stored[id]||0;
+        const row=Uint8Array.of(0x5c,seq,record,id,0,0,calendarOption,calendarMode,crc&255,crc>>8,Number(!!record),0,0,0,0);
+        emit(bytes.length===3?row.slice(0,11):row);return;
+      }
+      if(op===0x24 && bytes[1]===0x55 && (initial.caps&4096)){emit(Uint8Array.of(0x5e,bytes[2],1,180));return;}
       if(op===0x24 && bytes[1]===0x47 && (initial.caps&512)){
         const layout=new Uint8Array(12);layout.set([0x5f,bytes[3],1,bytes[2],stored.length,Math.min(10,stored.length)]);
         stored.forEach((_,i)=>{if(!initial.protected?.includes(i))layout[6+(i>>3)]|=1<<(i&7);});
@@ -68,7 +75,7 @@ function ui(model=5,ota=false,language="zh",international=true,initial={}){
         emit(Uint8Array.of(0x5d,bytes[6],slot,bytes[1],bytes[3],bytes[4],n,...images[slot].slice(off,off+n)));return;
       }
       if(initial.sdkRevision>=39 && [0x42,0x4e,0x56].includes(op))emit(Uint8Array.of(0x51,op,bytes.at(-1),0xa0));
-      if(op===1 || op===0x25){if(initial.displaceForRotation && calendarMode===1)photoSlot=5;emit(text("mtu=180"));emit(text("t=123"));}
+      if(op===1 || op===0x25){if(initial.displaceForRotation && calendarMode===1)photoSlot=5;emit(text("mtu=180"));emit(text("t="+(initial.epoch??Math.floor(Date.now()/1000))));}
       if([5,6,0x20,0x24,0x25,0x26,0x27,0x45,0x50].includes(op))emit(Uint8Array.of(0x51,op,bytes.at(-1),initial.displayFailure && [0x45,0x50].includes(op)?0xA8:0xA0));
       if(op===0x46||op===0x51){const b=new Uint8Array(36+(initial.count||0)),v=new DataView(b.buffer);b[0]=op===0x46?0x53:0x73;b.set(text("EIMG"),2);
         v.setUint16(6,400,true);v.setUint16(8,300,true);b[10]=model===5?3:2;b[11]=model===5?0x30:0x20;v.setUint32(12,30000,true);v.setUint32(16,32768,true);b[20]=stored.length;b[21]=photoSlot;if(initial.count){b[1]=stored.length;b.set(stored.map(v=>Number(!!v)),36);}b[23]=60;b.fill(255,25,32);
@@ -117,9 +124,9 @@ function ui(model=5,ota=false,language="zh",international=true,initial={}){
     OMRender:Object.fromEntries(["calendar","todos","image","template","course","weather","reminderCalendar","stockCalendar"].map(k=>[k,(...args)=>{rendered.push({kind:k,args});if(k==='reminderCalendar')return {today:Math.floor(clockTime/86400000),zone:0,next:0};if(k==='stockCalendar')return initial.stockRender?.(...args);}]))};
   // Mock only course pixels here; real date helpers run, and verify-school.py checks actual rendering.
   const code=["i18n.js","holidays.js","calendar.js","charset.js","protocol.js","ble.js","features.js","archive.js","ota.js","sdk-ota.js","firmware.js","rotation.js","planner.js","course-table.js","school-native.js","reminder-native.js","regional-calendar.js","german-font.js","german-month.js","region-record.js","screen-workbench.js"].filter(f=>!initial.noBuiltin||f!=='firmware.js').map(f=>fs.readFileSync(path.join(root,f),"utf8")).join("\n")+"\nOMSchool.render=async(...args)=>OMRender.course(...args);"+
-    `\nOMI18n.setLanguage('${language}');OMClient.prototype.pause=async()=>{};${initial.corruptBuiltin?"OMFirmware.packages[5].sha256='0'.repeat(64);":''}${initial.otaBootRevision?`OMClient.prototype.ota=async function(){this.firmwareRevision=${initial.otaBootRevision};return {status:"boot-verified"};};`:''}${initial.defaultFails?'OMClient.prototype.internationalCalendar=async()=>{throw Error("refresh unconfirmed");};':''}\n`+fs.readFileSync(path.join(root,"app.js"),"utf8")+";({P:OMProtocol})";
+    `\nOMI18n.setLanguage('${language}');OMClient.prototype.pause=async()=>{};${initial.corruptBuiltin?"OMFirmware.packages[5].sha256='0'.repeat(64);":''}${initial.otaBootRevision?`OMClient.prototype.ota=async function(){this.firmwareRevision=${initial.otaBootRevision};return {status:"boot-verified"};};`:''}${initial.defaultFails?'OMClient.prototype.internationalCalendar=async()=>{throw Error("refresh unconfirmed");};':''}\n`+fs.readFileSync(path.join(root,"app.js"),"utf8")+";({P:OMProtocol,school:OMSchool,archive:OMArchive})";
   const context=vm.createContext(sandbox),api=vm.runInContext(code,context);
-  return {get,savePixels,photo:slot=>images[slot],httpRequests,catalogRequests,packets,pixels,rendered,downloads,local,session,device,stored,windowListeners,alerts,confirmations,versionQueries,idleTimers,scriptRequests:()=>scriptRequests,finishFirmware(){vm.runInContext(fs.readFileSync(path.join(root,'firmware.js'),'utf8'),context);pendingScript.onload();},expireIdle(){const [timer,callback]=[...idleTimers].at(-1);clearTimeout(timer);idleTimers.delete(timer);callback();},confirmation(value){confirm=value;},requestOptions:()=>requestOptions,lastFetchURL:()=>lastFetchURL,fetchCount:()=>fetchCount,failFetch(error=new TypeError("Failed to fetch")){rejectFetch(error);},respond(value,status=200){assert.ok(respond);respond(value,status);},advance(ms){clockTime+=ms;},async tick(){await interval?.();},async click(id){await get(id).listeners.click();await new Promise(setImmediate);},async input(id,value,event="input"){
+  return {get,api,savePixels,photo:slot=>images[slot],httpRequests,catalogRequests,packets,pixels,rendered,downloads,local,session,device,stored,windowListeners,alerts,confirmations,versionQueries,idleTimers,scriptRequests:()=>scriptRequests,finishFirmware(){vm.runInContext(fs.readFileSync(path.join(root,'firmware.js'),'utf8'),context);pendingScript.onload();},expireIdle(){const [timer,callback]=[...idleTimers].at(-1);clearTimeout(timer);idleTimers.delete(timer);callback();},confirmation(value){confirm=value;},requestOptions:()=>requestOptions,lastFetchURL:()=>lastFetchURL,fetchCount:()=>fetchCount,failFetch(error=new TypeError("Failed to fetch")){rejectFetch(error);},respond(value,status=200){assert.ok(respond);respond(value,status);},advance(ms){clockTime+=ms;},async tick(){await interval?.();},async click(id){await get(id).listeners.click();await new Promise(setImmediate);},async input(id,value,event="input"){
     get(id).value=value;await get(id).listeners[event]?.({target:get(id)});await new Promise(setImmediate);},async file(id,file){await get(id).listeners.change({target:{files:[file]}});await new Promise(setImmediate);}};
 }
 
@@ -724,9 +731,9 @@ test('quick change uses the device photo mode even when the full-image editor is
  await u.input('auto-frequency','4','change');await u.click('auto-apply');assert.ok(u.packets.some(p=>p[0]===0x26 && p[1]===4));
  await u.input('auto-frequency','5','change');await u.click('auto-apply');assert.ok(u.packets.some(p=>p[0]===0x26 && p[1]===5));
 });
-test('full-image quick change preserves its domain on subsequent rotation mode readback',async()=>{
+test('full-image quick change leaves rotation off by default',async()=>{
  const u=ui(5,true,'zh',true,{revision:24});await u.click('connect');u.stored[0]=123;await u.click('quick-change');await u.click('quick-change');
- assert.equal(u.get('image-target').value,'full');assert.equal(u.packets.filter(p=>p[0]===0x45).length,2);assert.equal(u.packets.filter(p=>p[0]===0x26 && p[2]===0).length,2);
+ assert.equal(u.get('image-target').value,'full');assert.equal(u.packets.filter(p=>p[0]===0x45).length,2);assert.equal(u.packets.filter(p=>p[0]===0x26).length,0);
 });
 test('a saved image survives unconfirmed display and reports its position without retrying storage',async()=>{
  const u=ui(5,false,'zh',true,{displayFailure:true});await u.click('connect');await u.click('nav-gallery');await u.file('image-file',{type:'image/png',size:100,name:'new.png'});await u.click('publish');
@@ -736,7 +743,7 @@ for(const revision of [18,20,23])test(`quiet v${revision} disables new image and
  const u=ui(5,true,'zh',true,{revision,confirm:false});await u.click('connect');for(const id of ['quick-change','store-frame','auto-apply'])assert.equal(u.get(id).disabled,true,id);
 });
 test('native active-calendar selection cannot cause a second refresh and drop the rotation command',async()=>{
- const u=ui(5,true,'zh',true,{revision:24,nativeSelection:true});await u.click('connect');u.stored[0]=123;
+ const u=ui(5,true,'zh',true,{revision:24,nativeSelection:true});await u.click('connect');u.stored[0]=123;await u.input('auto-frequency','3','change');
  await u.click('nav-gallery');await u.file('image-file',{type:'image/png',size:100,width:256,height:300,name:'photo.png'});
  const start=u.packets.length;await u.click('publish');const packets=u.packets.slice(start);
  assert.match(u.get('result').textContent,/已保存并提交/);assert.equal(u.device.gatt.connected,true);
@@ -959,4 +966,197 @@ test('slot manager switches an existing calendar photo via Next and Apply with n
   await u.input('photo-slot','6','change');await u.click('screen-apply');
   assert.deepEqual(u.packets.filter(p=>p[0]===0x56).map(p=>p[1]),[1,6],u.get('result').textContent);
   noGalleryWrites(u.packets);
+});
+
+test('single by default, multi is explicit, counts exclude records, stopping keeps every slot',async()=>{
+  const u=sdkGallery({count:4,records:[2,3],caps:0x4043});fillPhotos(u);
+  await u.click('nav-photo');await u.click('photo-multi');
+  assert.equal(u.get('photo-multi').getAttribute('aria-pressed'),'true');
+  await u.click('connect');await u.click('nav-photo');
+  assert.equal(u.get('photo-single').getAttribute('aria-pressed'),'true');
+  assert.equal(u.get('auto-frequency').value,'0');
+  assert.match(u.get('photo-slot-summary').textContent,/已用 4\/4.*照片 2.*应用 2.*空闲 0/);
+  assert.equal(u.get('photo-multi-options').hidden,true);
+  const before=u.packets.length,original=u.stored.slice();
+  await u.click('photo-multi');assert.equal(u.get('photo-multi-options').hidden,false);
+  assert.match(u.get('photo-participants').textContent,/2 张.*#00、#01$/);
+  assert.equal(u.packets.length,before);
+  await u.click('photo-calendar-start');
+  assert.match(u.get('photo-feedback').textContent,/已开启轮播.*2 张.*每天/,u.get('result').textContent);
+  assert.match(u.get('photo-live').textContent,/轮播中.*每天.*2 张/);
+  await u.click('photo-single');assert.match(u.get('photo-explain').textContent,/仍保留/);
+  await u.input('photo-slot','1','change');await u.click('photo-calendar-start');
+  assert.match(u.get('photo-live').textContent,/轮播已关闭/,u.get('result').textContent);
+  const packets=u.packets.slice(before);
+  assert.deepEqual(packets.filter(p=>p[0]===0x26).map(p=>p[1]),[3,0]);
+  assert.deepEqual(u.stored,original);noGalleryWrites(packets);
+});
+async function pickWallpaper(u,black=false){
+  await u.click('photo-choose-new');
+  if(black){u.pixels.fill(0);for(let i=3;i<u.pixels.length;i+=4)u.pixels[i]=255;}
+  await u.file('image-file',{type:'image/png',size:100,width:256,height:300,name:'sample.png'});
+}
+test('multi add waits for two distinct images and explicit start',async()=>{
+  const u=sdkGallery({count:4});await u.click('connect');await u.click('nav-photo');await u.click('photo-multi');
+  await pickWallpaper(u);await u.click('publish');
+  assert.equal(u.get('photo-calendar-start').disabled,true,u.get('result').textContent);
+  assert.match(u.get('photo-participants').textContent,/还需添加 1 张/);
+  await pickWallpaper(u);await u.click('publish');assert.equal(u.stored.filter(Boolean).length,1);
+  await pickWallpaper(u,true);await u.click('publish');
+  assert.equal(u.stored.filter(Boolean).length,2,u.get('result').textContent);
+  assert.equal(u.get('photo-calendar-start').disabled,false);
+  assert.equal(u.packets.some(p=>p[0]===0x26 || p[0]===0x43),false);
+});
+test('single photo replacement stages and verifies a new photo, cancellation keeps the old one',async()=>{
+  const u=sdkGallery({count:3});await u.click('connect');await u.click('nav-photo');
+  await pickWallpaper(u);await u.click('publish');
+  assert.ok(u.stored[0],u.get('result').textContent);assert.equal(u.packets.some(p=>p[0]===0x26),false);
+  await u.click('nav-photo');await pickWallpaper(u,true);
+  const start=u.packets.length;u.confirmation(false);await u.click('publish');
+  assert.match(u.confirmations.at(-1)||'',/#00/,u.get('result').textContent);
+  noGalleryWrites(u.packets.slice(start));u.confirmation(true);await u.click('publish');
+  const sent=u.packets.slice(start);
+  assert.deepEqual(sent.filter(p=>[0x40,0x42,0x43].includes(p[0])).map(p=>p[0]),[0x40,0x42,0x43],u.get('result').textContent);
+  assert.equal(u.stored.filter(Boolean).length,1);assert.ok(u.stored[1]);
+});
+test('single full gallery backs up only the confirmed slot and preserves the other photo and app',async()=>{
+  const u=sdkGallery({count:3,records:[2]});fillPhotos(u);const initial=u.stored.slice();
+  await u.click('connect');await u.click('nav-photo');await u.input('photo-slot','1','change');await pickWallpaper(u,true);
+  const start=u.packets.length;u.confirmation(false);await u.click('publish');
+  assert.match(u.confirmations.at(-1)||'',/#01/,u.get('result').textContent);
+  assert.deepEqual(u.stored,initial);noGalleryWrites(u.packets.slice(start));assert.equal(u.downloads.length,0);
+  u.confirmation(true);await u.click('publish');
+  assert.equal(u.downloads.length,1,u.get('result').textContent);
+  assert.deepEqual(u.packets.slice(start).filter(p=>p[0]===0x43 || p[0]===0x40).map(p=>p[1]),[1,1]);
+  assert.equal(u.stored[2],initial[2]);assert.equal(u.stored[0],initial[0]);assert.notEqual(u.stored[1],initial[1]);
+});
+for(const model of [2,5])test('midnight policy sets clock before enabling on a cold SDK43 device '+model,async()=>{
+  const opts={count:8,slot:0,flags:2,mode:0,epoch:0,sdkRevision:43,caps:67};
+  const u=model===2?sdkGallery(opts):ui(5,false,'zh',true,opts);fillPhotos(u);await u.click('connect');
+  const start=u.packets.length;await u.input('auto-frequency','3','change');await u.click('auto-apply');
+  const sent=u.packets.slice(start),sync=sent.findIndex(p=>p[0]===0x20&&p[6]===3);
+  assert.ok(sync>=0 && sent.findIndex(p=>p[0]===0x26 && p[1]===3)>sync,u.get('result').textContent);
+  assert.match(u.get('result').textContent,/已确认每天/);noGalleryWrites(sent);
+});
+
+test('same-format app records only: changing reminders preserves timetable and photos, even at capacity',async()=>{
+  for(const full of [false,true]){
+    const {api}=sdkGallery(),changes=[],data=Uint8Array.of(1,2,3),crc=api.P.crc16(data);
+    const rows=[{slot:0,valid:true,color:2},{slot:1,valid:true,color:130,crc:11,format:2},
+      {slot:2,valid:true,color:130,crc:22,format:4}];
+    if(!full)rows.push({slot:3,valid:false});
+    let selected=1,mode=1,approve=false;
+    const client={sdkRevision:43,sdkCapabilities:163,config:{layout:0},device:{id:'fixture'},board:{id:1,name:'BOARD_ELSDK'},
+      nextSequence:()=>9,operation:fn=>fn(),requireRefreshStatus(){},waitForDisplay(){},
+      request(bytes){
+        if(bytes[1]===0x49)return Uint8Array.of(0x58,0,0,255,0,0);
+        const row=rows[bytes.length===5?bytes[3]:selected];
+        const b=Uint8Array.of(0x5c,9,row.format,row.slot,0,0,66,mode,row.crc&255,row.crc>>8,1,0,0,0,0);
+        new DataView(b.buffer).setUint32(11,row.hash||0,true);return bytes.length===3?b.slice(0,11):b;
+      },
+      gallery:()=>({availableSlots:rows.map(r=>r.slot),slots:rows}),
+      confirmRecordChange(format,slot,external,fullWarning){assert.deepEqual([format,slot,external,fullWarning],[4,2,false,full]);return approve;},
+      removeApplicationRecord(slot){changes.push('del'+slot);rows[slot].valid=false;},
+      store(_,slot){changes.push('add'+slot);return rows[slot]={slot,valid:true,color:130,format:4,crc,hash:api.archive.crc32(data)};},
+      command(b){if(b[0]===0x57)selected=b[1];else mode=b[6];},
+      internationalCalendar(){mode=1;changes.push('active'+selected);}
+    };
+    const run=()=>api.school.apply(client,{date:new Date()},false,()=>{},{bytes:data,format:4,supported:()=>true});
+    await assert.rejects(run,/取消替换/);assert.deepEqual(changes,[]);
+    approve=true;await run();
+    assert.deepEqual(changes,full?['del2','add2','active2']:['add3','active3','del2']);
+    assert.equal(rows[0].valid,true);assert.equal(rows[1].crc,11);
+    changes.length=0;await run();assert.deepEqual(changes,[full?'active2':'active3']);
+  }
+});
+
+test('single mode uses SDK metadata without initializing the display or requesting a photo',async()=>{
+  const u=sdkGallery({count:3,caps:4096|67});fillPhotos(u);await u.click('connect');
+  const start=u.packets.length;await u.click('nav-photo');const sent=u.packets.slice(start);
+  assert.ok(sent.some(p=>p[0]===0x24 && p[1]===0x55));
+  assert.equal(sent.filter(p=>p[0]===0x4b).length,3);
+  assert.equal(sent.some(p=>[0x25,0x20,0x26,0x58].includes(p[0])),false);noGalleryWrites(sent);
+});
+test('multi restores the actual SDK device setting and leaves it alone on navigation',async()=>{
+  const u=sdkGallery({count:8,slot:1,flags:3,mode:1,frequency:4});fillPhotos(u);
+  await u.click('connect');await u.click('nav-photo');
+  assert.equal(u.get('photo-multi').getAttribute('aria-pressed'),'true');
+  assert.equal(u.get('photo-period').value,'4');assert.match(u.get('photo-live').textContent,/每周一.*8 张/);
+  await u.click('nav-calendar');await u.click('nav-photo');await u.click('disconnect');
+  assert.equal(u.get('photo-single').getAttribute('aria-pressed'),'true');
+  assert.equal(u.packets.some(p=>p[0]===0x26),false);noGalleryWrites(u.packets);
+});
+
+test('H6 small gallery hides all slideshow entry points, reads existing state, and only stops on request',async()=>{
+  for(const count of [2,3]){
+    const u=sdkGallery({count,records:[2],mode:1,slot:1,flags:3,frequency:3});fillPhotos(u);
+    await u.click('connect');await u.click('nav-photo');
+    assert.equal(u.get('photo-modes').hidden,true);
+    assert.equal(u.get('photo-multi').disabled,true);
+    assert.equal(u.get('keep-extra-field').hidden,true);
+    assert.equal(u.get('photo-stop').hidden,false);
+    assert.equal(u.packets.some(p=>p[0]===0x26),false);
+    assert.match(u.get('photo-live').textContent,/轮播中.*2 张/);
+    if(count===3)assert.match(u.get('photo-slot-summary').textContent,/已用 3\/3.*照片 2.*应用 1.*空闲 0/);
+    await u.click('photo-stop');
+    assert.equal(u.get('photo-stop').hidden,true,u.get('result').textContent);
+    assert.match(u.get('photo-live').textContent,/单图模式/);
+    await u.click('photo-manage');
+    assert.ok(u.get('auto-rotation-panel').hidden && u.get('advanced-rotation').hidden);
+    await u.input('auto-frequency','3','change');await u.click('auto-apply');
+    assert.deepEqual(u.packets.filter(p=>p[0]===0x26).map(p=>p[1]),[0]);
+    noGalleryWrites(u.packets);
+  }
+});
+test('single default at capacity selects lowest matching purpose, never another photo or a record',async()=>{
+  const u=sdkGallery({count:3,records:[0],slot:2,mode:1,flags:3});fillPhotos(u);
+  const mark=slot=>({slot,crc:u.stored[slot],remark:'',hash:u.api.archive.crc32(u.photo(slot))});
+  const key='elink42.photo.v1.'+JSON.stringify([u.device.id,2,false,'calendar']);
+  u.local.set(key,JSON.stringify([mark(2),mark(1)]));
+  await u.click('connect');await u.click('nav-photo');
+  assert.equal(u.get('photo-slot').value,'1');
+  assert.match(u.get('photo-choose-new').textContent,/#01/);
+  await pickWallpaper(u,true);u.confirmation(false);await u.click('publish');
+  assert.match(u.confirmations.at(-1)||'',/#01/,u.get('result').textContent);
+  noGalleryWrites(u.packets);
+});
+
+test('shared vs dedicated record capacity follows the advertised layout on B85 and both OM panels',async()=>{
+  for(const [model,count,split] of [[2,3,false],[2,8,false],[2,13,true],[5,13,true]]){
+    const id=split?10:2;
+    const opts={count,sdkRevision:43,records:[id],formats:{[id]:4},caps:split?0x1fff:0x19e7,protected:split?[12]:[]};
+    const u=split?ui(model,false,'zh',true,opts):sdkGallery(opts);
+    for(const slot of [0,1,id])u.savePixels(slot,new Uint8Array(30000).fill(slot+1));
+    await u.click('connect');await u.click('nav-photo');
+    assert.match(u.get('photo-slot-summary').textContent,split?/照片 2\/10.*空闲 8.*应用独立存储/:/照片 2.*日程提醒 1/,u.get('result').textContent);
+    assert.equal(u.get('photo-modes').hidden,count===3);
+    await u.click('photo-manage');
+    assert.match(u.get('gallery-list').children[id].children[1].textContent,/日程提醒/);
+    await u.click('nav-reminder');
+    assert.equal(u.get('screen-storage-note').hidden,false);
+    assert.match(u.get('screen-storage-note').textContent,split?/所有提醒.*不占照片槽/:/所有提醒.*与照片共享/);
+    await u.input('screen-update','snapshot','change');assert.equal(u.get('screen-storage-note').hidden,true);
+    await u.click('nav-calendar');assert.equal(u.get('screen-storage-note').hidden,true);
+    noGalleryWrites(u.packets);
+  }
+});
+
+test('compact layout shares one photo across purposes and protects free slots regardless of manual controls',async()=>{
+  const u=sdkGallery({count:3,records:[2]});
+  u.savePixels(0,new Uint8Array(30000).fill(255));u.savePixels(2,new Uint8Array(30000).fill(127));
+  const record=u.stored[2];await u.click('connect');await u.click('nav-photo');await u.click('photo-manage');
+  u.get('gallery-list').children[1].click();
+  assert.ok(u.get('slot-fill').hidden && u.get('slot-fill').disabled);
+  assert.match(u.get('slot-block-note').textContent,/留给提醒/);
+  await u.click('tab-image');
+  await u.file('image-file',{type:'image/png',size:100,width:400,height:300,name:'full.png'});
+  u.get('keep-extra').checked=true;u.get('save-auto').checked=false;u.get('save-slot').value='1';
+  u.confirmation(false);let start=u.packets.length;await u.click('store-frame');
+  assert.match(u.confirmations.at(-1)||'',/#00/,u.get('result').textContent);noGalleryWrites(u.packets.slice(start));
+  u.confirmation(true);await u.click('store-frame');
+  assert.equal(u.stored[2],record);assert.ok(u.stored[1] && !u.stored[0]);
+  await u.click('nav-photo');await pickWallpaper(u,true);await u.click('publish');
+  assert.match(u.confirmations.at(-1)||'',/#01/,u.get('result').textContent);
+  assert.equal(u.stored.filter(Boolean).length,2);assert.equal(u.stored[2],record);
+  assert.equal(u.packets.some(p=>p[0]===0x26 && p[1]),false);
 });

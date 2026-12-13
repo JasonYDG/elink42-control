@@ -17,17 +17,33 @@ const OMRotation=(()=>{
       if(frequency){
         OMProtocol.integer(slot,0,44,OMI18n.t("图片位置"));
         await client.initialize();const state=await client.storageState(!!source);let count=0;
+        if(OMClient.singlePhotoOnly(state))throw Error(OMI18n.t("可用照片槽不超过 3 个，仅支持单图。"));
         for(let index=0;index<state.count;index++){
           const entry=await client.slotMetadata(index,!!source);
-          if(index<state.photoCount && entry.valid && !(entry.color&128)){client.storedFormat(entry);count++;}
-          if(index===slot && (!entry.valid || index>=state.photoCount || !state.availableSlots.includes(index)))throw Error(OMI18n.t("所选位置不属于可轮播的照片区"));
+          if(index<state.photoCount && state.availableSlots.includes(index) && entry.valid && !(entry.color&128)){client.storedFormat(entry);count++;}
+          if(index===slot && (!entry.valid || (entry.color&128) || index>=state.photoCount || !state.availableSlots.includes(index)))throw Error(OMI18n.t("所选位置不属于可轮播的照片区"));
         }
-        if(slot>=state.count || count<2)throw Error(OMI18n.t("至少保存两张图片后才能启用自动换图。"));
+        if(slot>=state.count || count<2){
+          const error=Error(OMI18n.t("至少保存两张图片后才能启用自动换图。"));error.code="DISPLAY_NOT_READY";throw error;
+        }
         if(client.device!==device || !device.gatt.connected)throw Error(OMI18n.t("目标设备已变化，自动换图未提交"));
         // 0x56 redraws an active calendar; confirm the displayed image without selecting it again.
         if(!await client.readCalendar() || client.config.photoSlot!==slot || client.config.photoSource!==source){
           const error=Error(OMI18n.t("当前图片位置与轮播目标不符，未提交自动换图。"));
           error.code="DISPLAY_NOT_READY";throw error;
+        }
+        // SDK43 can acknowledge 0x26 after cold boot without a valid RTC. In that state
+        // no alarm is scheduled. Start the chosen scene once to set both time and day.
+        const date=new Date(),epoch=Math.floor(date.getTime()/1000);
+        if(OMProtocol.sdkBoard(client.board) && (client.config.mode===0 || !client.deviceEpoch || Math.abs(client.deviceEpoch-epoch)>120)){
+          const region=OMCalendar.byId(client.config.layout);
+          const zone=photo && region?OMCalendar.zone(region.code,date):-date.getTimezoneOffset()/60;
+          if(photo && !(client.config.alternate&1))throw Error(OMI18n.t("请先启用图片日历或全屏图片"));
+          await client.waitForDisplay();
+          await client.command(OMProtocol.time(date,photo?1:3,zone));
+          if(!await client.readCalendar() || client.config.mode!==(photo?1:3) || client.config.photoSlot!==slot || client.config.photoSource!==source)
+            throw Error(OMI18n.t("设备校时或画面读回不符，未启用自动换图。"));
+          client.log(OMI18n.t("自动换图前已校时并核对画面。")+" UTC"+(zone>=0?"+":"")+zone);
         }
       }
       await client.waitForDisplay();
@@ -35,7 +51,11 @@ const OMRotation=(()=>{
       const value=await query(client);
       if(value.frequency!==frequency || (frequency && (value.source!==source || value.slot!==slot || value.photo!==photo || !value.active)))
         throw Error(OMI18n.t("自动换图设置读回不符"));
-      await client.readCalendar();return value;
+      const read=await client.readCalendar();
+      if(frequency && OMProtocol.sdkBoard(client.board) && (!read || client.config.mode!==1 ||
+        client.config.photoSlot!==slot || client.config.photoSource!==source || !!(client.config.alternate&1)!==photo))
+        throw Error(OMI18n.t("自动换图设置读回不符"));
+      return value;
     });
     client.offlineRotation=result;return result;
   }

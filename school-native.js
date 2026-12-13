@@ -92,21 +92,53 @@ const OMSchool = (() => {
     if(reminder)progress(3,"正在检查提醒记录与存储");
     const old=await client.operation(()=>state(client)),identity=client.device?.id;
     const rotation=await OMRotation.read(client);
-    const reuse=old.format===format && old.valid && old.source===Number(external) && (!(client.sdkCapabilities&512)||old.slot>=10) && old.crc===OMProtocol.crc16(prepared) && (old.dataCrc===null || old.dataCrc===dataCrc);
-    const gallery=reuse?null:format===4 && client.applicationRecords
-      ?await client.applicationRecords(external):await client.gallery(external);
-    let cached=null;
-    const allowed=reuse?null:gallery.applicationSlots??gallery.availableSlots;
-    if(!reuse && client.sdkRevision>=17)for(const row of gallery.slots.filter(row=>allowed.includes(row.slot) && row.valid && (row.color&128) && row.crc===OMProtocol.crc16(prepared))){
-      const checked=await client.operation(()=>state(client,{source:Number(external),slot:row.slot}));
-      if(checked.valid && checked.format===format && checked.dataCrc===dataCrc){cached=checked;break;}
+    const source=Number(external);
+    const gallery=client.applicationRecords?await client.applicationRecords(external):await client.gallery(external);
+    // Explicitly empty dedicated storage is not permission to write a photo slot.
+    const allowed=gallery.applicationSlots??gallery.availableSlots;
+    const reuse=old.format===format && old.valid && old.source===source && allowed.includes(old.slot) &&
+      gallery.slots.some(row=>row.slot===old.slot && row.valid && (row.color&128) && row.crc===old.crc) &&
+      old.crc===OMProtocol.crc16(prepared) && (old.dataCrc===null || old.dataCrc===dataCrc);
+    let cached=null,previous=null,displaced=false;
+    const candidates=[];
+    if(!reuse && client.sdkRevision>=17){
+      const crc=OMProtocol.crc16(prepared);
+      for(const row of gallery.slots){
+        if(!allowed.includes(row.slot) || !row.valid || !(row.color&128))continue;
+        const item=await client.operation(()=>state(client,{source,slot:row.slot}));
+        const sameUse=item.format===format || ([3,4].includes(item.format) && [3,4].includes(format));
+        if(!item.valid || !sameUse || item.crc!==row.crc)continue;
+        if(item.format===format && item.crc===crc && item.dataCrc===dataCrc){cached=item;break;}
+        candidates.push(item);
+      }
+      // An old timetable, reminder, or regional calendar belongs only to its own purpose and storage.
+      if(!cached)previous=candidates.sort((a,b)=>a.slot-b.slot)[0]??null;
     }
-    const slot=reuse?old.slot:cached?cached.slot:gallery.slots.find(row=>allowed.includes(row.slot)&&!row.valid)?.slot;
-    if(slot===undefined)throw Error("所选应用区没有空槽。请先备份并手动清理一个应用位置；旧方案和用户图片未覆盖。");
+    let slot=reuse?old.slot:cached?cached.slot:gallery.slots.find(row=>allowed.includes(row.slot)&&!row.valid)?.slot;
+    async function removePrevious(){
+      const current=await client.operation(()=>state(client,{source,slot:previous.slot}));
+      if(client.device?.id!==identity || !current.valid || current.format!==previous.format || current.crc!==previous.crc || current.dataCrc!==previous.dataCrc)
+        throw Error(OMI18n.t("槽位已变化，请重新读取。"));
+      await client.removeApplicationRecord(previous.slot,external,previous.crc);
+    }
+    if(previous){
+      if(!client.confirmRecordChange?.(format,previous.slot,external,slot===undefined))
+        throw Error(OMI18n.t("已取消替换，设备内容未改动。"));
+      if(slot===undefined){
+        await removePrevious();displaced=true;slot=previous.slot;
+      }
+    }
+    if(slot===undefined)throw Error(OMI18n.t("没有可用的应用槽。请先备份并整理槽位，其他功能的记录和照片均已保留。"));
     if(reminder && (reuse || cached))progress(72,"提醒记录已存在，直接使用设备缓存");
-    const saved=reuse?{crc:old.crc}:cached?{crc:cached.crc}:await client.store(
-      format===5?{region:prepared}:record?{reminder:prepared}:{school:prepared},
-      slot,external,report(10,65),reminder?gallery:null);
+    let saved;
+    try{
+      saved=reuse?{crc:old.crc}:cached?{crc:cached.crc}:await client.store(
+        format===5?{region:prepared}:record?{reminder:prepared}:{school:prepared},
+        slot,external,report(10,65),reminder && !displaced?gallery:null);
+    }catch(error){
+      if(displaced)error.message+=" · "+OMI18n.t("原记录已移除，写入未确认，请从本机方案重新应用。");
+      throw error;
+    }
     if(reminder)progress(75,"已确认提醒记录，正在启用");
     if(client.device?.id!==identity)throw Error("连接设备已改变，新方案未启用");
     const style=record?(record.style??8):options.view==="week"?7:6,flags=2|(style<<3),page=record?0:Math.min(15,Math.max(0,options.page||0));
@@ -120,6 +152,9 @@ const OMSchool = (() => {
       await client.internationalCalendar(country,"zh",false,255,false,report(75,24),options.date,"prepared",style,reminder && client.sdkRevision>=39);
       const active=await client.operation(()=>state(client));if(active.format!==format || active.flags!==flags || active.mode!==1 || active.slot!==slot || active.source!==Number(external) || active.crc!==saved.crc || active.dataCrc!==null && active.dataCrc!==dataCrc)throw Error("应用记录启用读回不符");
     } catch(error) {
+      if(displaced && old.slot===slot && old.source===source){
+        error.message+=" · "+OMI18n.t("新记录已写入，启用未确认，请重新读取。");throw error;
+      }
       if(Object.hasOwn(error,"millivolts"))throw error;
       let restored=false;
       if(client.device?.id===identity && client.device?.gatt.connected){
@@ -136,11 +171,9 @@ const OMSchool = (() => {
       }
       error.message+=(restored?"；已恢复原显示设置":"；旧记录保留，恢复原显示未确认，请重新连接后核对")+"。新记录槽 "+slot;throw error;
     }
-    if((format===5?old.format===5:[2,3,4].includes(old.format)) && old.valid && (old.slot!==slot || old.source!==Number(external))){
-      try {
-        if(reminder && client.removeApplicationRecord)await client.removeApplicationRecord(old.slot,!!old.source,old.crc);
-        else await client.slotAction("delete",old.slot,!!old.source,progress);
-      } catch(error){client.log("新方案已启用，旧记录未清理："+error.message);}
+    if(previous && !displaced){
+      try{await removePrevious();}
+      catch(error){client.log("新方案已启用，旧记录未清理："+error.message);}
     }
     if(reminder)progress(100,"提醒已刷新并读回确认");
     return {slot,source:Number(external),crc:saved.crc,page};
