@@ -9,7 +9,7 @@ const OMFeatures = (() => {
     if (typeof v !== "string" || v.length > max) throw Error(label + OMI18n.t("无效或过长")); return v;
   };
   const defaults = () => ({version: 1, todos: [], courses: Array.from({length: 7}, () => ""), templates: [], jobs: [],
-    devices: [], settings: {fontSize: 16, urgentHours: 24, theme: "system", dither: "none", strength: 1,
+    devices: [], settings: {fontSize: 16, urgentHours: 24, theme: "light", dither: "none", strength: 1,
       brightness: 0, contrast: 1, gamma: 1, redThreshold: 1.35, packetBytes: 244, packetDelay: 0, stockInterval:15, calendarCountry:0, calendarLanguage:"zh", imageTarget:"full"}});
   function validate(data) {
     if (!data || data.version !== 1) throw Error(OMI18n.t("备份版本不支持"));
