@@ -33,11 +33,13 @@ function ui(model=5,ota=false,language="zh",international=true,initial={}){
   const tabs=[...html.matchAll(/<button\b[^>]*id="([^"]+)"[^>]*aria-controls="([^"]+)"[^>]*data-tab="([^"]+)"/g)].map(m=>{
     const b=get(m[1]);b.dataset.tab=m[3];b.setAttribute("aria-controls",m[2]);return b;
   });
-  let notify,stored=Array(22).fill(null),chunks=[],target=0,external=false,calendarOption=initial.flags||0,calendarCountry=initial.country||0,calendarMode=initial.mode||0,photoSlot=initial.slot??255,photoSource=initial.source||0,offlineFrequency=0,offlinePhoto=false,selectionBusy=false;
+  let notify,stored=Array(initial.count??22).fill(null),chunks=[],target=0,external=false,calendarOption=initial.flags||0,calendarCountry=initial.country||0,calendarMode=initial.mode||0,photoSlot=initial.slot??255,photoSource=initial.source||0,offlineFrequency=initial.frequency||0,offlinePhoto=!!(initial.flags&1),selectionBusy=false;
   const text=s=>new TextEncoder().encode(s);
   function emit(bytes){control.value=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);notify({target:control});}
+  const images=[],labels=[];
+  function savePixels(slot,data){images[slot]=data;stored[slot]=api.P.crc16(data);}
   function meta(slot,ext){const b=new Uint8Array(18),v=new DataView(b.buffer);b.set([ext?0x74:0x49,slot]);
-    if(stored[slot]){b.set([1,model===5?3:2,0x90,1,0x2c,1],2);v.setUint32(8,30000,true);v.setUint16(12,stored[slot],true);}return b;}
+    if(stored[slot]){b.set([1,(model===5?3:2)|(initial.records?.includes(slot)?128:0),0x90,1,0x2c,1],2);v.setUint32(8,30000,true);v.setUint16(12,stored[slot],true);}return b;}
   const control={addEventListener(k,f){notify=f;},removeEventListener(){},async startNotifications(){const c=new Uint8Array(15);c.set(initial.pins || [21,15,22,20,16,3,255,model,255,17,7]);c[11]=1;emit(c);},
     async writeValueWithResponse(bytes){packets.push(bytes.slice());const op=bytes[0];
       if(op===0x23 && bytes[1]<=1)calendarOption=bytes[1];
@@ -52,17 +54,31 @@ function ui(model=5,ota=false,language="zh",international=true,initial={}){
       if(op===0x24 && bytes.length===1){emit(Uint8Array.of(0x55,calendarOption));return;}
       if(op===0x24 && bytes.length===3 && bytes[1]===0x49 && international){emit(Uint8Array.of(0x55,calendarOption,0x49));return;}
       if(op===0)emit(Uint8Array.of(0x42,1,...text(initial.sdkRevision?"BOARD_ELSDK":ota?"BOARD_ELINK":"BOARD_ZKWEB")));
-      if(op===0x24 && bytes[1]===0x53 && initial.sdkRevision){emit(Uint8Array.of(0x5B,bytes[2],1,initial.sdkRevision,initial.caps??1,0,model,0));return;}
+      if(op===0x24 && bytes[1]===0x53 && initial.sdkRevision){emit(Uint8Array.of(0x5B,bytes[2],1,initial.sdkRevision,initial.caps??1,(initial.caps??1)>>>8,model,0));return;}
+      if(op===0x24&&bytes[1]===0x54&&initial.sdkRevision){
+        const b=new Uint8Array(18);b.set([0x5e,bytes[2],initial.sdkRevision,model,1]);b[14]=calendarMode;b[15]=calendarOption;emit(b);return;
+      }
+      if(op===0x24 && bytes[1]===0x47 && (initial.caps&512)){
+        const layout=new Uint8Array(12);layout.set([0x5f,bytes[3],1,bytes[2],stored.length,Math.min(10,stored.length)]);
+        stored.forEach((_,i)=>{if(!initial.protected?.includes(i))layout[6+(i>>3)]|=1<<(i&7);});
+        emit(layout);return;
+      }
+      if(op===0x58){
+        const off=bytes[3]|bytes[4]<<8,n=bytes[5],slot=bytes[2];
+        emit(Uint8Array.of(0x5d,bytes[6],slot,bytes[1],bytes[3],bytes[4],n,...images[slot].slice(off,off+n)));return;
+      }
+      if(initial.sdkRevision>=39 && [0x42,0x4e,0x56].includes(op))emit(Uint8Array.of(0x51,op,bytes.at(-1),0xa0));
       if(op===1 || op===0x25){if(initial.displaceForRotation && calendarMode===1)photoSlot=5;emit(text("mtu=180"));emit(text("t=123"));}
       if([5,6,0x20,0x24,0x25,0x26,0x27,0x45,0x50].includes(op))emit(Uint8Array.of(0x51,op,bytes.at(-1),initial.displayFailure && [0x45,0x50].includes(op)?0xA8:0xA0));
-      if(op===0x46||op===0x51){const b=new Uint8Array(36),v=new DataView(b.buffer);b[0]=op===0x46?0x53:0x73;b.set(text("EIMG"),2);
-        v.setUint16(6,400,true);v.setUint16(8,300,true);b[10]=model===5?3:2;b[11]=model===5?0x30:0x20;v.setUint32(12,30000,true);v.setUint32(16,32768,true);b[20]=22;b[23]=60;b.fill(255,25,32);
+      if(op===0x46||op===0x51){const b=new Uint8Array(36+(initial.count||0)),v=new DataView(b.buffer);b[0]=op===0x46?0x53:0x73;b.set(text("EIMG"),2);
+        v.setUint16(6,400,true);v.setUint16(8,300,true);b[10]=model===5?3:2;b[11]=model===5?0x30:0x20;v.setUint32(12,30000,true);v.setUint32(16,32768,true);b[20]=stored.length;b[21]=photoSlot;if(initial.count){b[1]=stored.length;b.set(stored.map(v=>Number(!!v)),36);}b[23]=60;b.fill(255,25,32);
         if(rotation){b[22]=rotation[1];b[23]=rotation[2];b.set(rotation.slice(3),25);}emit(b);}
       if(op===0x4B||op===0x52)emit(meta(bytes[1],op===0x52));
-      if(op===0x4A||op===0x54){const b=new Uint8Array(66).fill(255);b[0]=op===0x4A?0x52:0x75;b[1]=bytes[1];emit(b);}
+      if(op===0x49||op===0x53)labels[bytes[1]]=bytes.slice(2);
+      if(op===0x4A||op===0x54){const b=new Uint8Array(66).fill(255);b[0]=op===0x4A?0x52:0x75;b[1]=bytes[1];b.set(labels[bytes[1]]||[],2);emit(b);}
       if(op===0x40||op===0x4C){target=bytes[1];chunks=[];}
       if(op===0x41||op===0x4D)chunks.push(...bytes.slice(1));
-      if(op===0x42||op===0x4E)stored[target]=api.P.crc16(new Uint8Array(chunks));
+      if(op===0x42||op===0x4E)savePixels(target,new Uint8Array(chunks));
       if(op===0x43||op===0x4F)stored[bytes[1]]=null;
       if(op===0x44||op===0x55)rotation=bytes.slice();
     }};
@@ -103,7 +119,7 @@ function ui(model=5,ota=false,language="zh",international=true,initial={}){
   const code=["i18n.js","holidays.js","calendar.js","charset.js","protocol.js","ble.js","features.js","archive.js","ota.js","sdk-ota.js","firmware.js","rotation.js","planner.js","course-table.js","school-native.js","reminder-native.js","regional-calendar.js","german-font.js","german-month.js","region-record.js","screen-workbench.js"].filter(f=>!initial.noBuiltin||f!=='firmware.js').map(f=>fs.readFileSync(path.join(root,f),"utf8")).join("\n")+"\nOMSchool.render=async(...args)=>OMRender.course(...args);"+
     `\nOMI18n.setLanguage('${language}');OMClient.prototype.pause=async()=>{};${initial.corruptBuiltin?"OMFirmware.packages[5].sha256='0'.repeat(64);":''}${initial.otaBootRevision?`OMClient.prototype.ota=async function(){this.firmwareRevision=${initial.otaBootRevision};return {status:"boot-verified"};};`:''}${initial.defaultFails?'OMClient.prototype.internationalCalendar=async()=>{throw Error("refresh unconfirmed");};':''}\n`+fs.readFileSync(path.join(root,"app.js"),"utf8")+";({P:OMProtocol})";
   const context=vm.createContext(sandbox),api=vm.runInContext(code,context);
-  return {get,httpRequests,catalogRequests,packets,pixels,rendered,downloads,local,session,device,stored,windowListeners,alerts,confirmations,versionQueries,idleTimers,scriptRequests:()=>scriptRequests,finishFirmware(){vm.runInContext(fs.readFileSync(path.join(root,'firmware.js'),'utf8'),context);pendingScript.onload();},expireIdle(){const [timer,callback]=[...idleTimers].at(-1);clearTimeout(timer);idleTimers.delete(timer);callback();},confirmation(value){confirm=value;},requestOptions:()=>requestOptions,lastFetchURL:()=>lastFetchURL,fetchCount:()=>fetchCount,failFetch(error=new TypeError("Failed to fetch")){rejectFetch(error);},respond(value,status=200){assert.ok(respond);respond(value,status);},advance(ms){clockTime+=ms;},async tick(){await interval?.();},async click(id){await get(id).listeners.click();await new Promise(setImmediate);},async input(id,value,event="input"){
+  return {get,savePixels,photo:slot=>images[slot],httpRequests,catalogRequests,packets,pixels,rendered,downloads,local,session,device,stored,windowListeners,alerts,confirmations,versionQueries,idleTimers,scriptRequests:()=>scriptRequests,finishFirmware(){vm.runInContext(fs.readFileSync(path.join(root,'firmware.js'),'utf8'),context);pendingScript.onload();},expireIdle(){const [timer,callback]=[...idleTimers].at(-1);clearTimeout(timer);idleTimers.delete(timer);callback();},confirmation(value){confirm=value;},requestOptions:()=>requestOptions,lastFetchURL:()=>lastFetchURL,fetchCount:()=>fetchCount,failFetch(error=new TypeError("Failed to fetch")){rejectFetch(error);},respond(value,status=200){assert.ok(respond);respond(value,status);},advance(ms){clockTime+=ms;},async tick(){await interval?.();},async click(id){await get(id).listeners.click();await new Promise(setImmediate);},async input(id,value,event="input"){
     get(id).value=value;await get(id).listeners[event]?.({target:get(id)});await new Promise(setImmediate);},async file(id,file){await get(id).listeners.change({target:{files:[file]}});await new Promise(setImmediate);}};
 }
 
@@ -810,4 +826,137 @@ test('standard calendars restore old static plans as automatic and keep preview 
   const saved=JSON.parse(u.local.get('om6626-workspace-v1')).screenProfile;
   assert.equal(saved.update,'auto');assert.equal(saved.date,'');assert.equal(u.packets.length,0);
   await u.click('nav-photo');assert.equal(u.get('screen-update-field').hidden,false);
+});
+
+const xlPins=[14,13,12,31,28,1,255,2,255,255,15];
+const sdkGallery=(options={})=>ui(2,false,'zh',true,{sdkRevision:43,pins:xlPins,caps:67,count:8,mode:0,flags:2,slot:255,...options});
+function fillPhotos(u){
+  for(let i=0;i<u.stored.length;i++){
+    const bytes=new Uint8Array(30000).fill(255);bytes[0]=i;u.savePixels(i,bytes);
+  }
+}
+function noGalleryWrites(packets){
+  assert.deepEqual(packets.filter(p=>[0x40,0x41,0x42,0x43,0x49,0x4c,0x4d,0x4e,0x4f,0x53].includes(p[0])).map(p=>p[0]),[]);
+}
+test('H5 full 8-slot gallery, mode 0 slot 255: quick change displays a stored picture, then advances',async()=>{
+  const u=sdkGallery();fillPhotos(u);await u.click('connect');
+  const before=u.packets.length;
+  await u.click('quick-change');await u.click('quick-change');
+  const sent=u.packets.slice(before);
+  assert.deepEqual(sent.filter(p=>p[0]===0x45).map(p=>p[1]),[0,1],u.get('result').textContent);
+  noGalleryWrites(sent);assert.equal(u.fetchCount(),0);
+  assert.match(u.get('log').textContent,/8 \/ 8/);
+});
+test('H5 full gallery, ordinary grid calendar applies without any gallery access',async()=>{
+  const u=sdkGallery();fillPhotos(u);await u.click('connect');
+  await u.click('nav-calendar');await u.input('sdk-month-style','1','change');
+  const before=u.packets.length;await u.click('screen-apply');
+  const sent=u.packets.slice(before);noGalleryWrites(sent);
+  assert.ok(sent.some(p=>p[0]===0x24&&p[1]===0x4a&&p[3]===10),u.get('result').textContent);
+  assert.equal(sent.some(p=>[0x46,0x4b,0x56].includes(p[0])),false);
+  assert.ok(sent.some(p=>p[0]===0x20&&p[6]===1));
+});
+test('H5 full photo calendar from slot 3 selects the next compatible photo, preserves layout and rotation',async()=>{
+  const u=sdkGallery({mode:1,flags:3,slot:3,country:2,frequency:4,records:[4,5]});fillPhotos(u);await u.click('connect');
+  const before=u.packets.length;
+  await u.click('quick-change');const sent=u.packets.slice(before);noGalleryWrites(sent);
+  assert.deepEqual(sent.filter(p=>p[0]===0x56).map(p=>p[1]),[6],u.get('result').textContent);
+  assert.ok(sent.some(p=>p[0]===0x24&&p[1]===0x4a&&p[2]===2&&p[3]===3));
+  assert.ok(sent.some(p=>p[0]===0x26&&p[1]===4&&p[2]===1));assert.equal(u.get('photo-slot').value,'6');
+  assert.equal(u.fetchCount(),0);
+});
+test('H6 photo calendar wraps to slot 0, skips records, leaves rotation off',async()=>{
+  const u=sdkGallery({count:3,mode:1,flags:7,slot:2,caps:0x4043,records:[1]});fillPhotos(u);await u.click('connect');
+  const before=u.packets.length;await u.click('quick-change');const sent=u.packets.slice(before);noGalleryWrites(sent);
+  assert.deepEqual(sent.filter(p=>p[0]===0x56).map(p=>p[1]),[0],u.get('result').textContent);
+  assert.ok(sent.some(p=>p[0]===0x24&&p[1]===0x4a&&p[3]===7));
+  assert.equal(sent.some(p=>p[0]===0x26&&p[1]),false);
+});
+test('H5 full gallery from home in photo calendar editor stays a calendar, not a full-frame picture',async()=>{
+  const u=sdkGallery();fillPhotos(u);await u.click('connect');await u.click('nav-photo');
+  const before=u.packets.length;await u.click('quick-change');const sent=u.packets.slice(before);noGalleryWrites(sent);
+  assert.ok(sent.some(p=>p[0]===0x56&&p[1]===0),u.get('result').textContent);
+  assert.equal(sent.some(p=>p[0]===0x45),false);
+  assert.ok(sent.some(p=>p[0]===0x20&&p[6]===1));
+});
+test('H5 full calendar with only application records stops without choosing a record',async()=>{
+  const u=sdkGallery({records:[0,1,2,3,4,5,6,7]});fillPhotos(u);await u.click('connect');
+  const before=u.packets.length;await u.click('quick-change');const sent=u.packets.slice(before);
+  noGalleryWrites(sent);assert.equal(sent.some(p=>[0x45,0x56,0x20,0x26].includes(p[0])),false);
+  assert.match(u.get('result').textContent,/没有.*照片/);
+});
+test('H5 full SDK gallery reuses exact saved background for auto-save and blocks a different image',async()=>{
+  const u=sdkGallery();await u.click('connect');await u.click('nav-gallery');
+  await u.file('image-file',{type:'image/png',size:100,width:256,height:300,name:'saved.png'});
+  await u.click('store-frame');assert.ok(u.stored[0],u.get('result').textContent);
+  const photo=u.photo(0);fillPhotos(u);u.savePixels(5,photo);await u.click('nav-gallery');
+  const before=u.packets.length;await u.click('store-frame');
+  assert.equal(u.get('photo-slot').value,'5',u.get('result').textContent);
+  assert.ok(u.packets.slice(before).some(p=>p[0]===0x58&&p[2]===5));
+  fillPhotos(u);await u.click('nav-gallery');await u.click('store-frame');
+  assert.match(u.get('result').textContent,/已满/);noGalleryWrites(u.packets.slice(before));
+});
+test('H5 selected saved photo has a direct calendar action without allocating a new slot',async()=>{
+  const u=sdkGallery();fillPhotos(u);await u.click('connect');await u.click('nav-photo');await u.click('photo-gallery-read');
+  assert.equal(u.get('photo-calendar-start').hidden,false);
+  await u.input('photo-slot','5','change');const before=u.packets.length;await u.click('photo-calendar-start');
+  const sent=u.packets.slice(before);noGalleryWrites(sent);
+  assert.deepEqual(sent.filter(p=>p[0]===0x56).map(p=>p[1]),[5],u.get('result').textContent);
+});
+
+test('slot manager reads metadata on entry, one image on demand, saves PNG and clears on disconnect',async()=>{
+  const u=sdkGallery();u.savePixels(3,new Uint8Array(30000).fill(255));await u.click('connect');
+  await u.click('nav-gallery');const before=u.packets.length;await u.click('tab-gallery');
+  const cards=()=>u.get('gallery-list').children;
+  assert.equal(cards().length,8,u.get('result').textContent);assert.match(u.get('gallery-state').textContent,/1 \/ 8.*空闲 7/);
+  assert.equal(u.packets.some(p=>p[0]===0x58),false);
+  await u.click('slots-empty');assert.equal(cards().length,7);assert.equal(u.get('slot-delete').hidden,true);
+  await u.click('slots-photos');assert.equal(cards().length,1);assert.equal(cards()[0].dataset.slot,'3');
+  await u.click('slot-preview-read');assert.equal(u.get('slot-preview').hidden,false,u.get('result').textContent);
+  assert.deepEqual([...new Set(u.packets.filter(p=>p[0]===0x58).map(p=>p[2]))],[3]);
+  await u.click('slot-export');assert.equal(u.downloads.at(-1).name,'ELINK42-internal-3.png');
+  noGalleryWrites(u.packets.slice(before));await u.click('disconnect');assert.equal(cards().length,0);assert.ok(u.get('slot-browser').hidden);
+});
+test('slot manager separates OM6626 four-color photos, app records and locked positions on both sources',async()=>{
+  const u=ui(5,false,'en',true,{sdkRevision:43,caps:595,count:13,records:[10],protected:[12]});
+  fillPhotos(u);u.stored[11]=null;await u.click('connect');await u.click('nav-gallery');await u.click('image-manage');
+  const cards=()=>u.get('gallery-list').children;
+  assert.match(u.get('gallery-state').textContent,/10 \/ 10.*1 \/ 2.*Protected 1/,u.get('result').textContent);
+  cards()[12].click();assert.ok(u.get('slot-delete').disabled);assert.ok(u.get('slot-display').disabled);
+  await u.click('slots-apps');assert.deepEqual(cards().map(c=>c.dataset.kind),['record','free']);
+  assert.ok(u.get('slot-background').disabled);cards()[1].click();assert.ok(u.get('slot-fill').hidden);
+  await u.input('gallery-source','1','change');assert.equal(cards().length,0);
+  await u.click('gallery-read');assert.equal(cards().length,13);assert.ok(u.packets.some(p=>p[0]===0x51));
+  await u.click('slot-preview-read');assert.equal(u.get('slot-preview').hidden,false,u.get('result').textContent);
+  assert.ok(u.packets.some(p=>p[0]===0x58 && p[1]===1));noGalleryWrites(u.packets);
+});
+test('slot manager confirms selected deletion and blocks a changed position before writing',async()=>{
+  const u=sdkGallery();fillPhotos(u);await u.click('connect');await u.click('nav-photo');await u.click('photo-manage');
+  u.get('gallery-list').children[5].click();u.confirmation(false);await u.click('slot-delete');
+  assert.match(u.confirmations.at(-1),/#05/);u.stored[5]^=1;u.confirmation(true);await u.click('slot-delete');
+  noGalleryWrites(u.packets);assert.match(u.get('result').textContent,/已变化/);
+  await u.click('gallery-read');u.get('gallery-list').children[5].click();await u.click('slot-delete');
+  assert.deepEqual(u.packets.filter(p=>p[0]===0x43).map(p=>p[1]),[5],u.get('result').textContent);
+  assert.equal(u.stored.filter(Boolean).length,7);assert.match(u.get('gallery-state').textContent,/7 \/ 8/);
+});
+test('slot manager keeps photo editor context, fills only the selected free slot and resets automatic selection',async()=>{
+  const u=sdkGallery({count:3});await u.click('connect');await u.click('nav-photo');await u.click('photo-choose-new');
+  await u.file('image-file',{type:'image/png',size:100,width:256,height:300,name:'sample.png'});
+  await u.click('image-manage');u.get('gallery-list').children[2].click();await u.click('slot-fill');
+  assert.equal(u.get('photo-editor-back').hidden,false);assert.match(u.get('image-slot-summary').textContent,/#02/);
+  await u.click('store-frame');assert.deepEqual(u.packets.filter(p=>p[0]===0x40).map(p=>p[1]),[2],u.get('result').textContent);
+  assert.equal(u.get('save-auto').checked,true);assert.equal(u.get('photo-slot').value,'2');
+});
+test('slot manager allows labels on legacy panels and never offers an unsupported download',async()=>{
+  const u=ui(2);fillPhotos(u);await u.click('connect');await u.click('nav-gallery');await u.click('image-manage');
+  assert.equal(u.get('gallery-list').children.length,22);assert.ok(u.get('slot-preview-read').hidden);
+  u.get('slot-remark').value='杭州';await u.click('slot-remark-save');
+  assert.equal(u.get('slot-remark').value,'杭州',u.get('result').textContent);assert.ok(u.packets.some(p=>p[0]===0x49));
+});
+test('slot manager switches an existing calendar photo via Next and Apply with no storage writes',async()=>{
+  const u=sdkGallery({records:[0]});fillPhotos(u);await u.click('connect');await u.click('nav-photo');
+  assert.equal(u.get('photo-next-saved').hidden,false);await u.click('photo-next-saved');
+  await u.input('photo-slot','6','change');await u.click('screen-apply');
+  assert.deepEqual(u.packets.filter(p=>p[0]===0x56).map(p=>p[1]),[1,6],u.get('result').textContent);
+  noGalleryWrites(u.packets);
 });
