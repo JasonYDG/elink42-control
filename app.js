@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id), F = OMFeatures, C = OMCalendar;
   const sdkOnly=document.documentElement.dataset?.firmwareFamily==="sdk";
   let tab = "calendar", frame = null, bitmap = null, loading = false, previewToken = 0, imageToken = 0, uiBusy = false;
-  let gallery = null, scheduler = null, schedulerRunning = false, wakeLock = null, transientWorkspace = false;
+  let returnToPhoto=false, chosenPhoto=null, slotGroup="all", gallery = null, scheduler = null, schedulerRunning = false, wakeLock = null, transientWorkspace = false;
   let otaPackage = null,firmwareRequest=null;
   let sdkPackage=null, pendingIdentityReceipt=null;
   const presetButtons=[];
@@ -181,7 +181,9 @@
     $("scheduler-start").disabled = busy;
     for (const id of ["native-calendar", "calendar-style", "set-time", "background-clear", "holiday-read", "holiday-write",
       "gallery-read", "photo-gallery-read", "job-add"]) $(id).disabled = !ready;
-    $("photo-read-preview").disabled=!ready || !(client.sdkRevision>=16) || $("photo-slot").value==="";
+    $("photo-read-preview").disabled=!ready || !canReadPhotos() || $("photo-slot").value==="";
+    $("photo-next-saved").hidden=!client.ready || !canReadPhotos();
+    $("photo-next-saved").disabled=!ready;
     for(const id of ["holiday-read","holiday-write"])$(id).disabled=!ready || Number($("calendar-layout").value)!==0 || regional;
     $("photo-calendar-start").disabled = !ready || $("photo-slot").value==="" || !gallery || gallery.external!==($("photo-source").value==="1");
     $("native-clock").disabled = !ready || ((client.config?.model === 5 || OMProtocol.sdkBoard(client.board)) && !$("clock-full").checked);
@@ -210,11 +212,7 @@
     $("auto-rotation-panel").hidden=editingPhoto() || !["photo-calendar","image","gallery"].includes(tab);
     $("auto-apply").disabled=!ready || !OMRotation.supported(client) || (!rotation?.active && !OMRotation.presentation(client));
     $("auto-state").textContent=OMI18n.t(!client.ready?"连接设备后可读取自动换图状态。":!OMRotation.supported(client)?"离线日、周、月换图需要 v24 固件，请先升级。":!rotation?"自动换图状态尚未核实，请重新读取或连接。":rotation.active?(client.sdkCapabilities&512?"已在设备启用，关闭网页后仍会执行。仅照片区参与轮播，应用区不参与。":"已在设备启用，关闭网页后仍会执行。当前存储源的全部有效图片依次参与轮播。"):"尚未启用。启用图片日历或换图时，保存两张以上图片会默认每天更换。");
-    const slot = gallery?.external === external() && gallery.slots.find(s => s.slot === Number($("gallery-slot").value));
-    for (const id of ["slot-display", "slot-delete", "slot-background", "slot-remark-save"]) $(id).disabled = !ready || !slot?.valid;
-    if(slot?.color&128)$("slot-display").disabled=$("slot-background").disabled=true;
-    if(slot && slot.slot>=gallery.photoCount)$("slot-background").disabled=true;
-    $("rotation-save").disabled = !ready || !gallery || gallery.external !== external();
+    syncSlots(ready,busy);
     $("connection-state").textContent = busy ? OMI18n.t("操作中") : client.ready ? OMI18n.t("已连接") : OMI18n.t("未连接");
     $("connection-state").classList.toggle("online", client.ready);
     $("device-name").textContent = client.ready ? connectedName() || hw.controller : OMI18n.t("连接一台屏幕开始");
@@ -373,7 +371,10 @@
   const tabs = [...document.querySelectorAll("[data-tab]")];
   const sectionOf=name=>name==="photo-calendar"?"photo":name==="todo"?"reminder":["image","gallery"].includes(name)?"gallery":["calendar","course","stock"].includes(name)?name:"settings";
   function selectTab(button, section = sectionOf(button.dataset.tab)) {
+    if(button.dataset.tab==="gallery" && tab!=="gallery")returnToPhoto=tab==="photo-calendar" || editingPhoto();
+    if(button.dataset.tab!=="photo-calendar")chosenPhoto=null;
     tab = button.dataset.tab;
+    document.documentElement.dataset.slotView=String(tab==="gallery");
     document.documentElement.dataset.section=section;
     const photoEditor=editingPhoto();
     const nativeScene=["calendar","photo-calendar","course","todo","stock"].includes(tab);
@@ -444,7 +445,10 @@
     $("settings-editor").append($("operation-log"));
   }
   tabs.forEach(b => {
-    b.addEventListener("click", () => selectTab(b));
+    b.addEventListener("click", () => {
+      selectTab(b);
+      if(b.dataset.tab==="gallery" && client.ready && !currentGallery())return action(readGallery,"");
+    });
     b.addEventListener("keydown", event => {
       if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
       event.preventDefault();const shown=tabs.filter(item=>!item.hidden),i=shown.indexOf(b);
@@ -491,7 +495,7 @@
     const stayOnOTA = tab === "ota";
     if(!transientWorkspace)store=new F.Store(localStorage);
     const keepProfile=OMScreen.hasProfile();
-    gallery = null; await client.connect(device); $("device-details").open = true;
+    gallery = chosenPhoto = null; $("gallery-slot").replaceChildren(); await client.connect(device); $("device-details").open = true;
     if(pendingIdentityReceipt){
       try{
         const state=await OMSdkOTA.confirmRestoredAddress(client,pendingIdentityReceipt,progress);
@@ -620,7 +624,18 @@
   }
   bind("set-time", () => { const date = new Date($("custom-time").value); if (!Number.isFinite(+date)) throw Error(OMI18n.t("请选择有效时间")); if(usesRegionRecord() && tab==="calendar")return OMRegionRecord.apply(client,activeRegion(),progress,date); return client.internationalCalendar(client.config.layout,$("calendar-language").value,!!(client.config.alternate&1),client.config.photoSlot,!!client.config.photoSource,progress,date,client.config.alternate&4?"contain":"prepared",client.config.alternate===26?0:client.config.alternate>>3); });
   bind("calendar-style", () => startCalendar());
-  bind("photo-calendar-start",()=>locked(async()=>{await startCalendar(true);await defaultRotation(Number($("photo-slot").value),$("photo-source").value==="1",true);}));
+  bind("photo-next-saved",()=>locked(async()=>{
+    const source=$("photo-source").value==="1";
+    $("gallery-source").value=String(Number(source));
+    gallery=await loadSlots(source,"下一张已存图片");renderGallery();
+    await cycleSaved(gallery,"calendar");
+  }),"");
+  bind("photo-calendar-start",()=>locked(async()=>{
+    const state=currentGallery(),slot=Number($("photo-slot").value),source=$("photo-source").value==="1";
+    if(!state || $("photo-slot").value==="" || state.external!==source)throw Error(OMI18n.t("先读取图库并选择有效图片。"));
+    if(canReadPhotos())return useSavedPhoto(state,state.slots.find(s=>s.slot===slot),Number($("calendar-layout").value),$("calendar-language").value,$("photo-fit").value,Number($("auto-frequency").value));
+    await startCalendar(true);await defaultRotation(slot,source,true);
+  }),"");
   $("sdk-month-style").addEventListener("change",()=>{
     $("screen-update").value="auto";$("calendar-date").value="";
     if(Number($("sdk-month-style").value))$("calendar-language").value="zh";
@@ -786,6 +801,12 @@
   async function applyScreen(p){
     if(model()!==client.config?.model)throw Error("预览屏型与已连接设备不一致，请重新连接后核对。");
     OMScreen.persist();p=OMScreen.capture();
+    if(p.content==="photo" && p.update==="auto" && chosenPhoto && canReadPhotos()){
+      const state=currentGallery();
+      if(!state?.slots.includes(chosenPhoto) || chosenPhoto.slot!==p.slot || state.external!==!!p.source)
+        throw Error(OMI18n.t("槽位已变化，请重新读取。"));
+      return useSavedPhoto(state,chosenPhoto,p.country,p.language,p.fit,p.frequency);
+    }
     if(p.content==="stock" && !store.data.stocks?.quotes.length)throw Error(OMI18n.t("请先导入行情。"));
     await preview();let applied=OMScreen.signature(screenData(),p);
     if(!frame || loading || OMScreen.dirty())throw Error("请先保存表格并等待预览完成");
@@ -799,12 +820,21 @@
       log("课表已应用并读回：位置 "+saved.slot+"，页 "+(saved.page+1));client.offlineRotation=null;
     }else if(p.content==="photo"){
       const pixels=OMScreen.background(client.config.model);if(!pixels)throw Error("请先读取或选择背景图片，让预览与屏幕一致");
-      const state=await client.gallery(!!p.source),crc=OMProtocol.crc16(OMProtocol.imageBytes(pixels,client.config.model));let slot=p.slot,row=state.slots.find(s=>s.slot===slot);
-      if(slot>=state.photoCount || !row?.valid || row.color!==(client.config.model===5?3:2) || row.crc!==crc){
-        slot=state.slots.find(s=>s.slot<state.photoCount && s.available && !s.valid)?.slot;if(slot===undefined)throw Error("照片区没有空位置，原有图片未覆盖；应用区不保存轮播照片");
-        await client.store(pixels,slot,!!p.source,progress);OMScreen.setBackground(pixels,client.config.model,slot,p.source,p.fit);p=OMScreen.capture();applied=OMScreen.signature(screenData(),p);
+      const state=await loadSlots(!!p.source,"图片日历"),crc=OMProtocol.crc16(OMProtocol.imageBytes(pixels,client.config.model));
+      let slot=p.slot,row=state.slots.find(s=>s.slot===slot);
+      if(slot>=state.photoCount || !isPicture(row) || row.crc!==crc){
+        const same=await identicalPhoto(state,pixels);
+        slot=same?.slot??photoSpace(state).empty[0]?.slot;
+        if(slot===undefined){gallery=state;renderGallery();throw Error(fullMessage(state));}
+        if(!same){
+          const saved=await client.store(pixels,slot,!!p.source,progress);
+          state.slots[slot]={...saved,available:true};
+        }
+        OMScreen.setBackground(pixels,client.config.model,slot,p.source,p.fit);p=OMScreen.capture();applied=OMScreen.signature(screenData(),p);
       }
+      gallery=state;renderGallery(slot);
       await client.internationalCalendar(p.country,p.language,true,slot,!!p.source,progress,new Date(),p.fit);
+      state.current=slot;renderSlotGrid(slot);
       if(p.frequency)await OMRotation.configure(client,{frequency:p.frequency,slot,source:p.source,photo:true});
     }else await client.internationalCalendar(p.country,p.language,false,255,false,progress,new Date(),"prepared",p.style);
     const runtime=await client.operation(()=>client.readRuntime());if(runtime?.error)throw Error("设备返回错误 "+runtime.error+"，显示状态未确认");OMScreen.confirmed(runtime,connectedName(),applied);
@@ -829,33 +859,144 @@
       if(client.config.photoSlot!==slot || client.config.photoSource!==Number(source))throw Error(OMI18n.t("显示图片位置读回不符"));
     });
   }
+  function photoSpace(state){
+    const area=state.slots.filter(s=>s.slot<state.photoCount && s.available);
+    const pictures=area.filter(s=>isPicture(s));
+    const empty=area.filter(s=>!s.valid);
+    return {area,pictures,empty,used:area.length-empty.length};
+  }
+  function isPicture(s){
+    return s?.valid && s.available && s.width===400 && s.height===300 && s.size===30000 &&
+      s.color===(client.config?.model===5?3:2);
+  }
+  function capacity(state){
+    const {area,used,empty}=photoSpace(state);
+    return OMI18n.t("照片区已用")+" "+used+" / "+area.length+" · "+OMI18n.t("空闲")+" "+empty.length;
+  }
+  function gallerySummary(state){
+    const labels=[OMI18n.t(state.external?"外置":"内部"),capacity(state)];
+    const apps=state.slots.filter(s=>s.available && s.slot>=state.photoCount);
+    if(apps.length)labels.push(OMI18n.t("应用区已用")+" "+apps.filter(s=>s.valid).length+" / "+apps.length);
+    const records=state.slots.filter(s=>s.valid && s.available && (s.color&128)).length;
+    if(records)labels.push(OMI18n.t("应用记录")+" "+records);
+    const reserved=state.count-state.availableSlots.length;
+    if(reserved)labels.push(OMI18n.t("受保护")+" "+reserved);
+    return labels.join(" · ");
+  }
+  function canReadPhotos(){
+    return client.sdkRevision>=16 && !!(client.sdkCapabilities&64);
+  }
+  function currentGallery(){
+    return client.ready && gallery && client.connectionGeneration===gallery.generation && gallery.external===external()?gallery:null;
+  }
+  function checkedGallery(state,device,generation){
+    if(!client.ready || client.device!==device || !device.gatt.connected || generation!==client.connectionGeneration)
+      throw Error(OMI18n.t("目标设备已变化，未保存图片"));
+    return {...state,generation};
+  }
+  async function loadSlots(source,operation){
+    const device=client.device,generation=client.connectionGeneration;
+    const state=checkedGallery(await client.gallery(source),device,generation);
+    if(state.external!==source)throw Error(OMI18n.t("存储源已切换，请重新读取。"));
+    log(OMI18n.t(operation)+" · "+gallerySummary(state));
+    return state;
+  }
+  function fullMessage(state){
+    return capacity(state)+"。"+OMI18n.t("照片区已满。可在“管理槽位”直接使用已存图片，或先备份再手动腾出位置。未删除或覆盖任何内容。");
+  }
+  async function identicalPhoto(state,pixels){
+    if(!canReadPhotos())return;
+    const model=client.config.model,expected=OMProtocol.imageBytes(pixels,model),crc=OMProtocol.crc16(expected);
+    for(const row of photoSpace(state).pictures){
+      if(row.crc!==crc)continue;
+      const readback=await client.readImage(row.slot,state.external,progress);
+      const actual=OMProtocol.imageBytes(readback,model);
+      if(actual.every((byte,i)=>byte===expected[i]))return row;
+    }
+  }
+  async function useSavedPhoto(state,row,country,language,fit,frequency){
+    const source=state.external;
+    if(!isPicture(row) || row.slot>=state.photoCount || client.connectionGeneration!==state.generation)
+      throw Error(OMI18n.t("槽位已变化，请重新读取。"));
+    const pixels=row.pixels || await client.readImage(row.slot,source,progress);
+    if(currentGallery()!==state || OMProtocol.crc16(OMProtocol.imageBytes(pixels,client.config.model))!==row.crc)
+      throw Error(OMI18n.t("槽位已变化，请重新读取。"));
+    row.pixels=pixels;
+    await client.internationalCalendar(country,language,true,row.slot,source,progress,new Date(),fit);
+    if(photoSpace(state).pictures.length<2)frequency=0;
+    if(OMRotation.supported(client)){
+      if(frequency)await OMRotation.configure(client,{frequency,slot:row.slot,source:Number(source),photo:true});
+      else await OMRotation.read(client);
+    }
+    state.current=row.slot;gallery=state;renderGallery(row.slot);
+    $("calendar-layout").value=$("photo-country").value=String(country);
+    $("calendar-language").value=$("photo-language").value=language;
+    $("screen-update").value="auto";$("calendar-date").value="";
+    $("photo-fit").value=fit;$("auto-frequency").value=String(frequency||0);
+    OMScreen.setBackground(pixels,client.config.model,row.slot,source,fit);
+    result(OMI18n.t("已使用设备照片，槽位 ")+row.slot);
+  }
+  async function cycleSaved(state,purpose){
+    const photos=photoSpace(state).pictures;
+    if(!photos.length)throw Error(OMI18n.t("没有可显示的照片，应用记录和受保护槽位已跳过。"));
+    await client.operation(()=>client.readCalendar());
+    const policy=OMRotation.supported(client)?await OMRotation.read(client):null;
+    const c=client.config,source=state.external;
+    const active=policy?.active && policy.source===Number(source);
+    const current=active?policy.slot:c.photoSource===Number(source)?c.photoSlot:255;
+    const next=photos.find(s=>s.slot>current)||photos[0];
+    if(next.slot===current && (active || c.mode===3 && purpose==="full" || c.mode===1 && (c.alternate&1) && purpose==="calendar"))
+      throw Error(OMI18n.t("没有其他可切换的照片，当前画面已保留。"));
+    const frequency=active && !!policy.photo===(purpose==="calendar")?policy.frequency:0;
+    if(purpose==="calendar"){
+      const same=c.mode===1 && (c.alternate&1);
+      const country=same?c.layout:Number($("calendar-layout").value);
+      const language=same?(c.alternate&2?"zh":"en"):$("calendar-language").value;
+      const fit=same?(c.alternate&4?"contain":"prepared"):$("photo-fit").value;
+      await useSavedPhoto(state,next,country,language,fit,frequency);
+    }else{
+      await client.slotAction("display",next.slot,source,progress);
+      await rememberPicture(next.slot,source);
+      if(frequency)await OMRotation.configure(client,{frequency,slot:next.slot,source:Number(source),photo:false});
+      state.current=next.slot;gallery=state;renderGallery(next.slot);
+      result(OMI18n.t("已使用设备照片，槽位 ")+next.slot);
+    }
+    log(OMI18n.t("已使用设备照片，槽位 ")+next.slot);
+  }
   async function savePicture(show=false,knownState=null){
     const pixels=snapshot(),prepared=tab==="image" && imageTarget()==="calendar";
     const source=editingPhoto()?$("photo-source").value==="1":external(),device=client.device;
     const country=Number($("calendar-layout").value),fit=prepared?"prepared":$("photo-fit").value;
-    const state=knownState || await client.gallery(source);
+    const state=knownState || await loadSlots(source,"保存到设备");
     if(state.external!==source)throw Error(OMI18n.t("存储源已切换，请重新读取。"));
     if(client.device!==device || !device.gatt.connected)throw Error(OMI18n.t("目标设备已变化，未保存图片"));
     let slot=Number($("save-slot").value);
     const application=!["image","photo-calendar"].includes(tab),allowed=application?(state.applicationSlots??state.availableSlots):state.availableSlots.filter(slot=>slot<state.photoCount);
     if(application && !state.applicationSlots)throw Error("独立保存应用快照需要 SDK20；当前可直接发送画面，不占用照片卡槽。");
-    if($("save-auto").checked){
+    const reuse=!application && $("save-auto").checked ? await identicalPhoto(state,pixels) : null;
+    if(reuse)slot=reuse.slot;
+    else if($("save-auto").checked){
       const used=state.slots.filter(s=>allowed.includes(s.slot)&&s.valid).map(s=>s.slot),start=used.length?Math.max(...used)+1:0;
       slot=Array.from({length:state.count},(_,i)=>(start+i)%state.count).find(i=>allowed.includes(i)&&!state.slots.find(s=>s.slot===i)?.valid);
-      if(slot===undefined)throw Error(OMI18n.t("设备图片已满，请到设备图片页面手动删除不需要的图片；本次没有覆盖或删除。"));
+      if(slot===undefined){
+        gallery=state;renderGallery();
+        throw Error(application?OMI18n.t("应用区已满，照片仍保留。"):fullMessage(state));
+      }
     }
     if(!allowed.includes(slot))throw Error(application?"请选择应用区的空位置，提醒与行情不占用照片轮播区。":"请选择照片区的空位置，应用区和受保护位置不能保存轮播照片。");
-    const saved=await client.store(pixels,slot,source,progress);
+    const saved=reuse || await client.store(pixels,slot,source,progress);
     if(prepared)OMScreen.setBackground(pixels,client.config.model,slot,source,"prepared");
-    gallery={...state,slots:state.slots.map(s=>s.slot===slot?saved:s)};renderGallery();
+    gallery={...state,slots:state.slots.map(s=>s.slot===slot?{...saved,available:true}:s)};renderGallery(slot);
     $("gallery-slot").value=String(slot);$("photo-slot").value=String(slot);$("save-slot").value=String(slot);
+    $("save-auto").checked=true;
     if(prepared)$("photo-fit").value="prepared";
-    if(!show){if(prepared)selectTab($("tab-photo-calendar"));result(OMI18n.t("图片已保存到位置 ")+slot);return;}
+    if(!show){if(prepared)selectTab($("tab-photo-calendar"));result(OMI18n.t(reuse?"已复用相同图片，槽位 ":"图片已保存到位置 ")+slot);return;}
     try{
       if(prepared)await client.internationalCalendar(country,$("calendar-language").value,true,slot,source,progress,new Date(),fit);
       else {await client.slotAction("display",slot,source,progress);await rememberPicture(slot,source);}
       if(!application)await defaultRotation(slot,source,prepared);
-      result(OMI18n.t("图片已保存并提交显示，位置 ")+slot);
+      gallery.current=slot;renderSlotGrid(slot);
+      result(OMI18n.t(reuse?"已使用设备照片，槽位 ":"图片已保存并提交显示，位置 ")+slot);
     }catch(error){throw Error(OMI18n.t("图片已保存到位置 ")+slot+OMI18n.t("；显示或自动换图未确认，请勿重复保存。 ")+error.message);}
   }
   bind("publish",()=>locked(()=>{if(["calendar","photo-calendar","course"].includes(tab))throw Error('请使用屏幕方案的应用按钮');return tab==="image"?savePicture(true):client.publish(snapshot(),progress);}),"");
@@ -942,10 +1083,16 @@
   bind("photo-choose-new",()=>{libraryKind="calendar";$("wallpaper-library").open=true;selectTab($("tab-image"),"photo");$("image-file").focus();},"");
   bind("photo-editor-back",()=>{selectTab($("tab-photo-calendar"));$("photo-choose-new").focus();},"");
   bind("quick-change",()=>locked(async()=>{
-    const purpose=OMRotation.presentation(client);if(!purpose)throw Error(OMI18n.t("请先启用图片日历或全屏图片"));
-    const source=!!(client.offlineRotation?.active?client.offlineRotation.source:client.config.photoSource);
-    const state=await client.gallery(source);
-    if(!state.slots.some(s=>!s.valid))throw Error(OMI18n.t("设备图片已满，请到设备图片页面手动删除不需要的图片；本次没有覆盖或删除。"));
+    let purpose=OMRotation.presentation(client);if(!purpose)throw Error(OMI18n.t("请先启用图片日历或全屏图片"));
+    const homePhoto=client.config.mode===0 && (tab==="photo-calendar" || editingPhoto());
+    if(homePhoto)purpose="calendar";
+    const source=homePhoto?$("photo-source").value==="1":!!(client.offlineRotation?.active?client.offlineRotation.source:client.config.photoSource);
+    const state=await loadSlots(source,"一键换图");
+    if(!photoSpace(state).empty.length){
+      gallery=state;renderGallery();
+      if(canReadPhotos())return cycleSaved(state,purpose);
+      throw Error(fullMessage(state));
+    }
     const wallpapers=await loadWallpapers();
     const candidates=wallpapers.filter(p=>p.kind===purpose && !p.reference),index=candidates.findIndex(p=>p.id===selectedWallpaper);
     const item=candidates[(index+1)%candidates.length];
@@ -970,44 +1117,222 @@
     update();
   }
   function daysInput(value) { const days = value.split(/[,，\s]+/).filter(Boolean).map(Number); if (days.length !== 7 || days.some(d => !Number.isInteger(d))) throw Error(OMI18n.t("请提供周一到周日的七个整数槽位")); return [days[6], ...days.slice(0, 6)]; }
-  async function readGallery() {
-    gallery = await client.gallery(external());renderGallery();
+  function slotKind(s){
+    if(!s.available)return "blocked";
+    if(!s.valid)return "free";
+    if(s.color&128)return "record";
+    if(!isPicture(s))return "blocked";
+    return s.slot<gallery.photoCount?"photo":"snapshot";
   }
-  function renderGallery(){
-    const state=gallery,valid=state.slots.filter(s=>s.valid);
-    $("gallery-state").textContent = OMI18n.t(state.external?"外置":"内部")+" · "+(state.applicationSlots?"照片区 "+valid.filter(s=>s.slot<state.photoCount&&!(s.color&128)).length+" / "+state.photoCount+" · 应用区 "+valid.filter(s=>state.applicationSlots.includes(s.slot)).length+" / "+state.applicationSlots.length:OMI18n.t("已存图片 ")+valid.length+" / "+state.count);
-    options("gallery-slot", valid.map(s => [s.slot, `${s.slot} · ${s.remark || OMI18n.t("已有图片")}`]));
-    $("photo-source").value=String(state.external?1:0);
-    options("photo-slot",state.slots.filter(s=>s.slot<state.photoCount && s.valid && !(s.color&128)).map(s=>[s.slot,`${s.slot} · ${s.remark||OMI18n.t("已有图片")}`]));
-    $("photo-state").textContent=OMI18n.t("Slot pixels are read by the device; this browser preview shows the date layout only.");
+  function slotLabel(s){
+    return OMI18n.t(({blocked:"受保护",record:"应用记录",photo:"照片",snapshot:"应用快照",free:s.slot<gallery.photoCount?"空闲":"应用空位"})[slotKind(s)]);
+  }
+  function slotID(n){return "#"+String(n).padStart(2,"0");}
+  function slotFilter(s){
+    const kind=slotKind(s);
+    if(slotGroup==="photos")return kind==="photo";
+    if(slotGroup==="empty")return kind==="free";
+    if(slotGroup==="apps")return kind==="record" || kind==="snapshot" || (kind==="free" && s.slot>=gallery.photoCount);
+    return true;
+  }
+  function pickedSlot(){
+    const v=$("gallery-slot").value;
+    return v===""?null:currentGallery()?.slots.find(s=>s.slot===Number(v));
+  }
+  function syncSlots(ready,busy){
+    if(gallery && (!client.ready || client.connectionGeneration!==gallery.generation))gallery=null;
+    if(!client.ready){$("save-auto").checked=true;chosenPhoto=null;}
+    const internalOnly=client.ready && OMProtocol.sdkBoard(client.board) && !(client.sdkCapabilities&16);
+    for(const id of ["photo-source","gallery-source"]){
+      if($(id).options?.[1])$(id).options[1].disabled=internalOnly;
+      if(internalOnly)$(id).value="0";
+    }
+    const state=currentGallery(),slot=pickedSlot();
+    const manage=state && tab==="gallery";
+    $("slot-browser").hidden=!state;
+    $("slot-inspector").hidden=!slot;
+    const summary=state?OMI18n.t(state.external?"外置":"内部")+" · "+capacity(state):OMI18n.t(client.ready?"查看设备上的照片和空位":"连接后查看可用位置");
+    for(const id of ["image","photo"]){
+      const target=id==="image" && state && !$("save-auto").checked?" · "+OMI18n.t("新照片将保存到")+" "+slotID($("save-slot").value):"";
+      $(id+"-slot-summary").textContent=summary+target;
+      $(id+"-manage").disabled=busy || loading;
+    }
+    $("gallery-state").textContent=state?gallerySummary(state):OMI18n.t(client.ready?"读取槽位可查看容量，不会下载全部图片。":"请先连接屏幕，再读取设备槽位。");
+    $("gallery-read").textContent=OMI18n.t(state?"刷新槽位":"读取槽位");
+    $("photo-calendar-start").hidden=!state || $("photo-slot").value==="" || state.external!==($("photo-source").value==="1");
+    if(!state){
+      $("gallery-list").replaceChildren();$("slot-remark").value="";
+      // Keep just the last numeric selection until reconnect if display confirmation failed after saving.
+      if(client.ready)$("gallery-slot").replaceChildren();
+      $("slot-title").textContent=$("slot-info").textContent="";
+      if(!$("slot-preview").hidden){$("slot-preview").hidden=true;$("slot-preview").width=400;}
+    }
+    for(const card of $("gallery-list").children)card.disabled=!ready;
+    for(const group of ["all","photos","empty","apps"])$("slots-"+group).disabled=busy;
+    const kind=slot&&slotKind(slot),picture=isPicture(slot),record=kind==="record";
+    const writable=ready && !!slot && kind!=="blocked";
+    $("slot-back").disabled=busy;
+    $("slot-display").disabled=!writable || !picture;
+    $("slot-background").disabled=!writable || kind!=="photo";
+    $("slot-preview-read").disabled=!writable || !picture || !canReadPhotos();
+    $("slot-export").disabled=!writable || !slot?.pixels;
+    $("slot-fill").disabled=!writable || kind!=="free" || slot.slot>=state.photoCount;
+    $("slot-remark").disabled=$("slot-remark-save").disabled=!writable || !picture || client.reportedPayload<66;
+    $("slot-delete").disabled=!writable || !(picture||record) || (record && state.current===slot.slot);
+    $("rotation-save").disabled=!ready || !state;
+    $("gallery-slot").disabled=!ready;
+    if(manage && slot)$("slot-delete").textContent=OMI18n.t(record?"删除应用记录":"删除这张图片")+" "+slotID(slot.slot);
+  }
+  function drawSlot(canvas,pixels){
+    canvas.width=400;canvas.height=300;
+    canvas.getContext("2d").putImageData(new ImageData(OMProtocol.rgba(pixels),400,300),0,0);
+  }
+  function slotSelected(){
+    const s=pickedSlot();
+    for(const card of $("gallery-list").children)card.setAttribute("aria-pressed",String(!!s && card.dataset.slot===String(s.slot)));
+    if(!s){update();return;}
+    const kind=slotKind(s),picture=isPicture(s);
+    $("slot-title").textContent=slotID(s.slot)+" · "+slotLabel(s);
+    $("slot-info").textContent=picture?
+      "400 × 300 · "+(client.config.model===5?OMI18n.t("四色"):OMI18n.t("黑白红"))+" · CRC "+s.crc.toString(16).toUpperCase().padStart(4,"0")+
+      (canReadPhotos()?"":" · "+OMI18n.t("该固件不支持原图回读")):
+      OMI18n.t(kind==="free"?(s.slot<gallery.photoCount?"可用来保存新照片。":"留给课表、提醒和地区日历等应用。"):
+        kind==="record"?(gallery.current===s.slot?"设备正在使用此应用记录，请先切换画面。":"课表、提醒或地区日历数据，不参加照片轮播。"):"此位置受保护或格式不兼容，已停用操作。");
+    $("slot-photo").hidden=$("slot-edit").hidden=!picture;
+    $("slot-preview").hidden=$("slot-export").hidden=!s.pixels;
+    $("slot-preview-read").hidden=!!s.pixels || !canReadPhotos();
+    if($("slot-preview-read").parentElement)$("slot-preview-read").parentElement.hidden=!canReadPhotos();
+    if(s.pixels)drawSlot($("slot-preview"),s.pixels);
+    $("slot-fill").hidden=kind!=="free" || s.slot>=gallery.photoCount;
+    $("slot-delete").hidden=!(picture||kind==="record");
+    $("slot-remark").value=s.remark||"";
+    $("slot-block-note").textContent=kind==="photo" && !photoSpace(gallery).empty.length?OMI18n.t("照片区已满，仍可使用已存图片。保存新图前，请先备份并手动删除不需要的照片。"):"";
+    $("slot-block-note").hidden=!$("slot-block-note").textContent;
+    update();
+  }
+  function renderSlotGrid(preferred){
+    const state=currentGallery();if(!state)return;
+    const rows=state.slots.filter(slotFilter);
+    for(const group of ["all","photos","empty","apps"])$("slots-"+group).setAttribute("aria-pressed",String(slotGroup===group));
+    $("slot-empty").hidden=rows.length!==0;
     $("gallery-list").replaceChildren();
-    for (const s of valid) row("gallery-list", OMI18n.t("位置 ")+s.slot+" · "+(s.color&128?"课表 / 提醒原生数据":state.applicationSlots?.includes(s.slot)?"应用区图像 · "+(s.remark||"不参加照片轮播"):s.remark||OMI18n.t("已有图片")),[button(OMI18n.t("选择"),()=>{$("gallery-slot").value=String(s.slot);slotSelected();})]);
-    $("rotation-mode").value = String(state.mode<=2?state.mode:0); $("rotation-interval").value = String(state.interval || 60);
-    $("rotation-days").value = [...state.days.slice(1), state.days[0]].join(","); slotSelected(); update();
+    options("gallery-slot",rows.map(s=>[s.slot,slotID(s.slot)]));
+    const pick=rows.find(s=>s.slot===preferred) || rows.find(s=>s.slot===state.current) || rows.find(s=>isPicture(s)) || rows.find(s=>s.available) || rows[0];
+    $("gallery-slot").value=pick?String(pick.slot):"";
+    for(const s of rows){
+      const card=document.createElement("button"),number=document.createElement("strong"),type=document.createElement("span");
+      card.type="button";card.dataset.slot=String(s.slot);card.dataset.kind=slotKind(s);
+      number.textContent=slotID(s.slot);
+      if(s.valid && state.current===s.slot){
+        const current=document.createElement("small");current.textContent=OMI18n.t("当前");number.append(current);
+      }
+      type.textContent=slotLabel(s);card.append(number);
+      if(s.pixels){const preview=document.createElement("canvas");drawSlot(preview,s.pixels);card.append(preview);}
+      card.append(type);
+      if(s.remark){const label=document.createElement("em");label.textContent=s.remark;label.title=s.remark;card.append(label);}
+      card.addEventListener("click",()=>{
+        if(card.disabled || currentGallery()!==state)return;
+        $("gallery-slot").value=String(s.slot);slotSelected();
+        if(window.matchMedia?.("(max-width:900px)").matches)$("slot-inspector").scrollIntoView({block:"nearest"});
+      });
+      $("gallery-list").append(card);
+    }
+    slotSelected();
   }
-  function slotSelected() { $("slot-remark").value = gallery?.slots.find(s => s.slot === Number($("gallery-slot").value))?.remark || ""; update(); }
-  bind("gallery-read", readGallery, OMI18n.t("图库元数据已读取。"));
-  bind("photo-gallery-read",()=>{ $("gallery-source").value=$("photo-source").value;return readGallery(); });
-  $("photo-slot").addEventListener("change",()=>{update();preview();});
-  $("photo-source").addEventListener("change",()=>{gallery=null;options("photo-slot",[]);$("photo-state").textContent=OMI18n.t("先读取图库并选择有效图片。");update();preview();});
-  $("gallery-slot").addEventListener("change", slotSelected);
-  $("gallery-source").addEventListener("change", () => { gallery = null; options("photo-slot",[]);$("gallery-list").replaceChildren(); $("gallery-state").textContent = OMI18n.t("存储源已切换，请重新读取。"); options("gallery-slot", []); update(); });
-  for (const [id, name] of [["slot-display", "display"], ["slot-background", "background"], ["slot-delete", "delete"], ["slot-remark-save", "remark"]]) bind(id, async () => {
-    const slot = Number($("gallery-slot").value);
-    if(name==="background"){
-      $("photo-source").value=$("gallery-source").value;$("photo-slot").value=String(slot);
-      selectTab($("tab-photo-calendar"));return locked(async()=>{await startCalendar(true);await defaultRotation(slot,external(),true);});
-    }
-    if (name === "delete" && !window.confirm(OMI18n.msg`确定删除${external() ? OMI18n.t("外置") : OMI18n.t("内部")}槽 ${slot} 的图片和备注？原设备没有图片导出接口，此操作无法从网页撤销。`)) return;
-    await client.slotAction(name, slot, external(), progress, $("slot-remark").value);
-    if (["delete", "remark"].includes(name)) await readGallery();
-    if(name==="display"){await rememberPicture(slot,external());await defaultRotation(slot,external(),false);}
-    if(name==="delete" && OMRotation.supported(client)){
-      const policy=await OMRotation.read(client);
-      if(policy.active && policy.source===Number(external()) && gallery.slots.filter(s=>s.slot<gallery.photoCount && s.valid && !(s.color&128)).length<2)
-        await OMRotation.configure(client,{frequency:0,slot,source:Number(external()),photo:policy.photo});
-    }
+  function renderGallery(preferred){
+    const state=currentGallery();if(!state){update();return;}
+    chosenPhoto=null;
+    const valid=photoSpace(state).pictures;
+    $("gallery-source").value=$("photo-source").value=String(Number(state.external));
+    options("photo-slot",valid.map(s=>[s.slot,slotID(s.slot)+" · "+(s.remark||OMI18n.t("照片"))]));
+    if(valid.some(s=>s.slot===preferred))$("photo-slot").value=String(preferred);
+    else if(valid.some(s=>s.slot===state.current))$("photo-slot").value=String(state.current);
+    $("photo-state").textContent=OMI18n.t(valid.length?"直接使用已存图片不会占用新槽位。":"当前没有可用照片。");
+    $("rotation-mode").value = String(state.mode<=2?state.mode:0); $("rotation-interval").value = String(state.interval || 60);
+    $("rotation-days").value = [...state.days.slice(1), state.days[0]].join(",");
+    $("save-slot").max=String(Math.max(0,state.photoCount-1));
+    slotGroup="all";renderSlotGrid(preferred);
+  }
+  async function readGallery(){
+    const source=external();
+    gallery=chosenPhoto=null;
+    const state=await loadSlots(source,"读取槽位");
+    if(source!==external())throw Error(OMI18n.t("存储源已切换，请重新读取。"));
+    gallery=state;renderGallery();
+  }
+  for(const group of ["all","photos","empty","apps"])bind("slots-"+group,()=>{
+    if(!currentGallery())return;slotGroup=group;renderSlotGrid(pickedSlot()?.slot);
+  },"");
+  for(const page of ["image","photo"])bind(page+"-manage",async()=>{
+    if(page==="photo" || editingPhoto())$("gallery-source").value=$("photo-source").value;
+    selectTab($("tab-gallery"));
+    if(client.ready)await readGallery();
+  },"");
+  bind("slot-back",()=>{
+    const card=Array.from($("gallery-list").children).find(b=>b.dataset.slot===$("gallery-slot").value);
+    if(card){card.focus();card.scrollIntoView?.({block:"center"});}
+  },"");
+  bind("slot-fill",()=>{
+    const s=pickedSlot();if(!s || slotKind(s)!=="free" || s.slot>=gallery.photoCount)return;
+    $("save-auto").checked=false;$("save-slot").value=String(s.slot);$("manual-store-details").open=true;
+    selectTab($("tab-image"),returnToPhoto?"photo":"gallery");result(OMI18n.t("已选空位，保存时会再次检查。")+" "+slotID(s.slot));
+  },"");
+  bind("slot-preview-read",()=>locked(async()=>{
+    const slot=pickedSlot(),state=currentGallery();if(!isPicture(slot) || !canReadPhotos())return;
+    const pixels=await client.readImage(slot.slot,state.external,progress);
+    if(state!==currentGallery() || slot!==pickedSlot() || OMProtocol.crc16(OMProtocol.imageBytes(pixels,client.config.model))!==slot.crc)
+      throw Error(OMI18n.t("槽位已变化，请重新读取。"));
+    slot.pixels=pixels;renderSlotGrid(slot.slot);
+    result(OMI18n.t("已读取并核对原图。"));
+  }),"");
+  bind("slot-export",async()=>{
+    const s=pickedSlot();if(!s?.pixels)return;
+    const file="ELINK42-"+(external()?"external":"internal")+"-"+s.slot+".png";
+    const canvas=newCanvas();drawSlot(canvas,s.pixels);
+    await new Promise((resolve,reject)=>canvas.toBlob(blob=>{
+      if(!blob)return reject(Error(OMI18n.t("无法导出画面")));download(file,blob);resolve();
+    },"image/png"));
+  },OMI18n.t("已导出 PNG。"));
+  bind("gallery-read",readGallery,OMI18n.t("图库元数据已读取。"));
+  bind("photo-gallery-read",async()=>{
+    $("gallery-source").value=$("photo-source").value;await readGallery();
+    if($("photo-slot").value!=="")chosenPhoto=currentGallery()?.slots.find(s=>s.slot===Number($("photo-slot").value));
+  },OMI18n.t("图库元数据已读取。"));
+  $("photo-slot").addEventListener("change",()=>{
+    const state=currentGallery();
+    chosenPhoto=state && $("photo-slot").value!==""?state.slots.find(s=>s.slot===Number($("photo-slot").value)):null;
+    update();preview();
   });
+  $("photo-source").addEventListener("change",()=>{$("gallery-source").value=$("photo-source").value;$("save-auto").checked=true;chosenPhoto=gallery=null;options("photo-slot",[]);$("photo-state").textContent=OMI18n.t("先读取图库并选择有效图片。");update();preview();});
+  $("gallery-slot").addEventListener("change",slotSelected);
+  $("gallery-source").addEventListener("change",()=>{$("photo-source").value=$("gallery-source").value;chosenPhoto=gallery=null;options("photo-slot",[]);$("save-auto").checked=true;update();});
+  for (const [id,name] of [["slot-display","display"],["slot-background","background"],["slot-delete","delete"],["slot-remark-save","remark"]])bind(id,()=>locked(async()=>{
+    const state=currentGallery(),entry=pickedSlot();
+    if(!entry?.valid || !entry.available || slotKind(entry)==="blocked")return;
+    const slot=entry.slot,source=state.external;
+    if(name==="background"){
+      if(slotKind(entry)!=="photo")return;
+      if(canReadPhotos())return useSavedPhoto(state,entry,Number($("calendar-layout").value),$("calendar-language").value,$("photo-fit").value,0);
+      $("photo-source").value=String(Number(source));$("photo-slot").value=String(slot);
+      selectTab($("tab-photo-calendar"));await startCalendar(true);await defaultRotation(slot,source,true);return;
+    }
+    if(name==="delete"){
+      if(slotKind(entry)==="record" && state.current===slot)return;
+      const label=[connectedName(),OMI18n.t(source?"外置":"内部"),slotID(slot),slotLabel(entry),entry.remark].filter(Boolean).join(" · ");
+      if(!window.confirm(label+"\n"+OMI18n.t("确定删除此位置的内容和备注？此操作无法撤销。")))return;
+    }
+    await client.slotAction(name,slot,source,progress,$("slot-remark").value,entry);
+    if(name==="display"){await rememberPicture(slot,source);state.current=slot;renderSlotGrid(slot);await defaultRotation(slot,source,false);}
+    else {
+      gallery=null;await readGallery();renderSlotGrid(slot);
+      if(name==="delete" && OMRotation.supported(client)){
+        const policy=await OMRotation.read(client);
+        if(policy.active && policy.source===Number(source) && photoSpace(gallery).pictures.length<2)
+          await OMRotation.configure(client,{frequency:0,slot,source:Number(source),photo:policy.photo});
+      }
+    }
+    result(OMI18n.t(name==="delete"?"已删除并重新读取槽位。":name==="remark"?"备注已保存。":"已提交显示。")+" "+slotID(slot));
+  }),"");
   bind("rotation-save", () => client.rotate(Number($("rotation-mode").value), Number($("rotation-interval").value), daysInput($("rotation-days").value), external(), progress));
   function showRegionYear(year){
     const rows=activeRegion().years[year]||[];
@@ -1144,6 +1469,7 @@
   setupShell();regionOptions();showRegionYear(OMRegional.localDate(activeRegion()).getFullYear());applySettings();refreshLists();
   OMI18n.onChange=()=>{
     for(const id of ["compatibility","result","photo-state","scheduler-state","ota-package","ota-kind","ota-service","gallery-state"])$(id).textContent=OMI18n.t($(id).textContent);
+    if(currentGallery())renderSlotGrid(pickedSlot()?.slot);
     regionOptions();update();refreshLists();calendarInfo();renderLibrary();preview();
   };
   $("ui-language").addEventListener("change",()=>OMI18n.setLanguage($("ui-language").value));

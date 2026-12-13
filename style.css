@@ -285,7 +285,7 @@ main { max-width:1560px; margin:24px auto; padding:0 28px; grid-template-columns
 #calendar-editor>p:first-of-type { margin-top:0; }
 #course-frame { width:100%; display:block; height:760px; border:1px solid var(--line); border-radius:6px; background:var(--panel); }
 .school-view-select { max-width:220px; }
-#native-calendar,#calendar-style,#photo-calendar-start { display:none; }
+#native-calendar,#calendar-style { display:none; }
 #todo-editor { container-type:inline-size; }
 .reminder-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) auto; gap:10px; align-items:end; padding:12px 0; border-bottom:1px solid var(--line); }
 .reminder-row label { margin:0; }
@@ -367,3 +367,56 @@ html[data-section=gallery] .workspace, html[data-section=photo]:not([data-screen
 }
 
 .desktop-download{display:inline-block;padding:.65em 1em;border-radius:8px;background:var(--accent);color:var(--accent-ink);font-weight:650;text-decoration:none}.desktop-download:hover,.desktop-download:focus-visible{background:var(--accent-hover);color:var(--accent-ink)}
+
+/* Shared gallery, sized from the connected device. */
+@media(min-width:901px){
+  html[data-section=gallery][data-slot-view=true] .workspace { grid-template-areas:"editor editor" "rotation rotation" "status status"; }
+}
+.slot-toolbar,.slot-filters,.slot-caption,.slot-entry {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.slot-toolbar h2 {font-size:20px;margin:0 auto 0 0}
+.slot-toolbar select {width:auto;max-width:100%;min-height:44px;margin:0}
+.slot-entry {justify-content:space-between;margin:12px 0;padding:10px 12px;border-radius:9px;background:var(--surface)}
+.slot-entry span {font-size:13px;color:var(--muted)}
+.slot-entry button,.slot-filters button {min-height:36px;padding:6px 12px;font-size:13px;border-radius:7px}
+.slot-entry button {color:var(--accent);border-color:var(--control-line)}
+#gallery-state {font-size:14px;font-weight:600;margin:16px 0;padding:12px 15px;background:var(--soft);color:var(--accent);border-radius:8px;overflow-wrap:anywhere}
+#slot-browser {display:grid;grid-template-columns:minmax(0,1.7fr) minmax(274px,1fr);gap:20px;align-items:start}
+.slot-map {min-width:0}
+.slot-filters {gap:5px;margin-bottom:14px}
+.slot-filters button {background:transparent;border-color:transparent;color:var(--muted)}
+.slot-filters [aria-pressed=true] {color:var(--accent-ink);background:var(--accent);border-color:var(--accent)}
+.slot-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:10px;max-height:565px;overflow:auto;align-content:start;padding:4px;margin:-4px}
+.slot-grid button {display:flex;flex-direction:column;align-items:stretch;gap:6px;min-width:0;min-height:89px;text-align:left;border-color:var(--line);border-radius:10px;padding:10px 12px;background:var(--field);position:relative}
+.slot-grid button[data-kind=free] {border-style:dashed;border-color:var(--control-line);color:var(--muted)}
+.slot-grid button[data-kind=blocked] {background:var(--surface);color:var(--muted)}
+.slot-grid button[aria-pressed=true] {border:1px solid var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:var(--soft);color:var(--accent)}
+.slot-grid button strong {font:700 18px/1.35 ui-monospace,Consolas,monospace;display:flex;justify-content:space-between;align-items:center;gap:3px}
+.slot-grid button small {font:600 11px/1.5 var(--font);color:var(--accent);overflow-wrap:anywhere}
+.slot-grid button span {font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.slot-grid button em {font:12px/1.35 var(--font);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.slot-grid button canvas {width:100%;height:auto;aspect-ratio:4/3;border-radius:3px}
+#slot-inspector {padding:17px;min-width:0;border:1px solid var(--line);border-radius:12px}
+.slot-heading {display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap}
+#slot-title {font-size:17px;margin:0}
+#slot-back {display:none}
+#slot-block-note {margin:12px 0 0;font-size:13px;line-height:1.55}
+#slot-info {margin:6px 0 12px;overflow-wrap:anywhere}
+.slot-preview-box {display:grid;place-items:center;background:var(--surface);min-height:86px;margin-bottom:14px;border-radius:8px;overflow:hidden}
+#slot-preview {display:block;width:100%;height:auto;max-width:400px;image-rendering:pixelated}
+#slot-inspector button {font-size:13px;min-height:40px;padding:8px 12px}
+#slot-inspector .actions button {flex:1 0 auto}
+#slot-edit {margin-top:15px;border-top:1px solid var(--line);padding-top:12px}
+#slot-edit label {margin-bottom:6px}
+.slot-caption input {flex:1;min-width:70px;margin:0}
+#slot-delete {color:var(--red);margin-top:14px;border-color:transparent;background:transparent;padding-inline:0}
+#slot-delete:hover:enabled {text-decoration:underline}
+@media(max-width:900px){
+  #slot-browser {grid-template-columns:minmax(0,1fr);gap:10px}
+  #slot-inspector #slot-back {display:block;color:var(--accent);padding:4px 0;background:none;border:none;min-height:32px}
+  #slot-inspector {scroll-margin:12px}
+  .slot-grid {max-height:306px;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px}
+  .slot-grid button {padding:9px;min-height:78px}
+  .slot-filters button {padding:6px 9px}
+  .slot-toolbar h2 {width:100%}
+  .slot-toolbar select {min-width:0;flex:1}
+}

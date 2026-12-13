@@ -485,7 +485,7 @@ class OMClient {
           const error=Error(OMI18n.t("电压不足或未读出，日历设置未保存"));error.code="DISPLAY_NOT_READY";error.millivolts=mv||null;throw error;
         }
         this.log("0x24/0x4A ← "+Array.from(presentation,b=>b.toString(16).padStart(2,"0")).join(" "));
-        const error=Error(OMI18n.t("日历设置未保存。请在「设备图片」读取内部图库，查看槽位和状态。"));error.code="DISPLAY_NOT_READY";throw error;
+        const error=Error(OMI18n.t("日历设置未保存。请到「图库」的「图片槽管理」查看内部存储。"));error.code="DISPLAY_NOT_READY";throw error;
       }
       if(presentation[1]!==option || presentation[3]!==country || (photo && (presentation[5]!==slot || presentation[6]!==Number(external))))throw Error(OMI18n.t("Calendar presentation readback mismatch"));
       this.log(OMI18n.t("日历样式已读回，开始刷新"));
@@ -629,7 +629,7 @@ class OMClient {
       return row;
     });
   }
-  async slotAction(action, slot, external, progress, remark = "") {
+  async slotAction(action, slot, external, progress, remark = "", expected = null) {
     OMProtocol.integer(slot, 0, 44, OMI18n.t("槽位"));
     if (!["display", "delete", "background", "remark"].includes(action)) throw Error(OMI18n.t("无效图库操作"));
     const text = action === "remark" ? OMProtocol.remarkBytes(remark) : null;
@@ -639,6 +639,11 @@ class OMClient {
       const state = await this.storageState(external);
       if (slot >= state.count) throw Error(OMI18n.t("槽位超出实际容量"));
       const row = await this.slotMetadata(slot, external);
+      if(!state.availableSlots.includes(slot) || (expected && (expected.slot!==slot || !expected.valid || !row.valid ||
+          ["crc","color","width","height","size"].some(k=>expected[k]!==row[k]) ||
+          (action==="delete" && (row.color&128) && state.current===slot)))){
+        const error=Error(OMI18n.t("槽位已变化，请重新读取。"));error.code="DISPLAY_NOT_READY";throw error;
+      }
       if (!row.valid) throw Error(OMI18n.t("此槽位没有有效图片"));
       if(action==="background" && slot>=state.photoCount)throw Error("应用区不作为照片日历的轮播背景");
       if (action === "display") {
